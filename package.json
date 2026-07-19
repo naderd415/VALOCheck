@@ -1,0 +1,13 @@
+{
+  "name": "valo-check",
+  "version": "1.0.0",
+  "description": "VALO Check - Smart Value Inspector with AI",
+  "scripts": {
+    "dev": "vercel dev",
+    "deploy": "vercel --prod"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vercel": "latest"
+  }
+}

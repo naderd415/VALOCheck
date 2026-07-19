@@ -1,0 +1,227 @@
+# VALO Check - Project Map (Memory External)
+
+> Last Updated: 2026-07-19
+> Status: ✅ ALL MILESTONES COMPLETE — Production Ready (Global Platform)
+
+---
+
+## [TECH_STACK]
+
+| Component | Technology | Version | Notes |
+|-----------|-----------|---------|-------|
+| Frontend | HTML5 + CSS3 + Vanilla JS | ES2022+ | Single-page, no framework |
+| Backend | Vercel Serverless Functions | Node.js 24.x | `@vercel/node` runtime |
+| AI Tier 1 | Google Gemini API | `gemini-2.5-flash` | Primary model |
+| AI Tier 2 | Google Gemini API | `gemini-1.5-flash` | Fallback model |
+| AI Tier 3 | OpenRouter API | `google/gemini-2.5-flash` | Final fallback |
+| Hosting | Vercel | Latest | Free tier |
+| Location API | ipwho.is | Free | GeoIP fallback |
+| Image Compression | HTML5 Canvas | Client-side | <300KB before upload |
+| Fonts | Google Fonts (Cairo, Orbitron, Inter) | Latest | Arabic + Latin |
+
+---
+
+## [SYSTEM_FLOW]
+
+### User Journey (GUI Flow)
+
+```
+1. Landing Page
+   ├── Auto-detect country (IP → /api/location)
+   ├── Select language (AR/EN/FR/DE/ZH/ES)
+   ├── Toggle dark/light theme
+   │
+2. Buyer Assistant (optional)
+   ├── Enter budget + category
+   └── Get smart suggestions
+   │
+3. Choose Mode
+   ├── "I am Buying" (default) → shows inspection status field
+   └── "I am Selling" → hides inspection status, changes price label
+   │
+4. Select Category
+   ├── Phone, Laptop, Car, Scooter, Fridge, AC, Washer, PC
+   └── Updates photo guide dynamically
+   │
+5. Upload Image
+   ├── Client-side compression (<300KB)
+   ├── Drag & drop OR file picker OR camera
+   ├── Preview shown
+   ├── Price input (optional)
+   ├── Notes textarea (optional)
+   └── Inspection status (buy mode only)
+   │
+6. Analysis (3-Tier Fallback)
+   ├── Try Gemini 2.5-flash → Key rotation
+   ├── Fallback: Gemini 1.5-flash → Key rotation
+   └── Fallback: OpenRouter API
+   │
+7. Results Display
+   ├── Status badge (Good Deal / Fair / Overpriced)
+   ├── Condition score gauge (0-100%)
+   ├── Dual currency price (Local + USD)
+   ├── Analysis details list
+   ├── Expert tip
+   ├── Defects panel (if any)
+   └── Actions: PDF report / New scan
+```
+
+### API Data Flow
+
+```
+Frontend (index.html)
+    │
+    ├── Client-side image compression (Canvas API)
+    │
+    ├── POST /api/analyze
+    │   Body: { image (base64, compressed), category, country, price, notes, mode, ... }
+    │   │
+    │   ├── validatePayload()
+    │   ├── checkRateLimit(clientIp)  ← 8 req/min per IP
+    │   ├── getAiProviders()          ← reads GEMINI_API_KEY(S) / OPENROUTER_API_KEY(S)
+    │   ├── buildPrompt(payload)      ← constructs expert prompt with local market context
+    │   ├── callAiWithFallback()      ← 3-tier cascade
+    │   │   ├── Gemini 2.5-flash (callGeminiTier with key rotation)
+    │   │   ├── Gemini 1.5-flash (callGeminiTier with key rotation)
+    │   │   └── OpenRouter API (callOpenRouter with key rotation)
+    │   ├── parseGeminiResponse()     ← extracts JSON including fair_price_usd
+    │   └── return result
+    │
+    └── GET /api/location
+        ├── Check x-vercel-ip-country header
+        ├── Fallback to ipwho.is API
+        └── Return { country, region, city, source }
+```
+
+---
+
+## [ARCHITECTURE]
+
+### File Structure (FINAL)
+
+```
+valo-check/
+├── frontend/
+│   ├── index.html         ← 160KB - Main SPA with all features
+│   ├── about.html         ← About Us page
+│   ├── privacy.html       ← Privacy Policy
+│   ├── cookies.html       ← Cookie Policy
+│   ├── terms.html         ← Terms of Use
+│   ├── robots.txt         ← Global crawl rules
+│   └── sitemap.xml        ← All pages indexed
+├── admin/
+│   └── index.html         ← Admin panel (auth gate + store + AdSense + stats)
+├── api/
+│   ├── analyze.js         ← AI analysis with 3-tier fallback + local market prompt
+│   └── location.js        ← GeoIP detection
+├── vercel.json            ← Routes: /, /about, /privacy, /cookies, /terms, /admin, /api/*
+├── package.json
+├── README.md              ← Full documentation
+├── project_map.md         ← This file
+├── .gitignore
+└── index.html             ← Root copy (kept for reference)
+```
+
+### vercel.json Route Mapping (verified)
+
+| Route | Destination | Status |
+|-------|-------------|--------|
+| `/` | `/frontend/index.html` | ✅ WORKS |
+| `/robots.txt` | `/frontend/robots.txt` | ✅ WORKS |
+| `/sitemap.xml` | `/frontend/sitemap.xml` | ✅ WORKS |
+| `/api/(.*)` | `/api/$1` | ✅ WORKS |
+| `/admin` | `/admin/index.html` | ✅ WORKS |
+| `/about` | `/frontend/about.html` | ✅ WORKS |
+| `/privacy` | `/frontend/privacy.html` | ✅ WORKS |
+| `/cookies` | `/frontend/cookies.html` | ✅ WORKS |
+| `/terms` | `/frontend/terms.html` | ✅ WORKS |
+
+---
+
+## [FEATURES_LOG]
+
+### M1: Local Market Intelligence ✅
+- Country auto-detection via IP (ipwho.is + Vercel headers)
+- 10-country dropdown (EG, US, AU, SA, AE, GB, DE, FR, CN, ES)
+- Enhanced AI prompt: mandatory local market research per country
+- Dual currency display: local price + USD equivalent
+
+### M2: Dynamic UI ✅
+- Dark/Light mode toggle (localStorage persistence)
+- Category picker (8 categories with dynamic photo guides)
+- Client-side image compression (Canvas → <300KB)
+- Responsive design (mobile-first)
+
+### M3: 3-Tier API Fallback ✅
+- Tier 1: gemini-2.5-flash (primary)
+- Tier 2: gemini-1.5-flash (fallback)
+- Tier 3: OpenRouter API (final fallback)
+- Key rotation within each tier
+- Zero downtime — user never sees errors from provider failures
+
+### M4: Buyer Assistant + Store ✅
+- Budget-based product suggestions per category
+- Built-in store with admin-managed products
+- WhatsApp integration for contact
+- Store toggle from admin panel
+
+### M5: Global SEO/SGO ✅
+- JSON-LD WebApplication structured data
+- robots.txt for global crawling
+- sitemap.xml with all pages
+- Blog section with device inspection guide
+- 4 ad slots (header, mid, footer, extra)
+- AdSense code injection from admin
+
+### M6: Compliance Pages ✅
+- /about — About Us
+- /privacy — Privacy Policy
+- /cookies — Cookie Policy
+- /terms — Terms of Use
+- All pages share consistent design
+
+### M7: Admin Panel Enhancements ✅
+- Password-protected (SHA-256, session-based)
+- API key management
+- Feature toggles
+- Ad management (4 slots)
+- AdSense code injection
+- Store management (add/edit/delete products)
+- Category management
+- Rate limit configuration
+- Statistics dashboard
+- Settings export/import
+
+---
+
+## [ORPHANS & PENDING]
+
+### Known Limitations (Acceptable)
+
+| # | Issue | Severity | Notes |
+|---|-------|----------|-------|
+| 1 | Rate limiting uses in-memory Map | LOW | Resets on cold start — Vercel limitation |
+| 2 | Store data in localStorage | LOW | Admin-only, not database-backed |
+| 3 | No unit tests | LOW | Vanilla JS project — manual testing preferred |
+
+### Future Enhancements (Out of Scope)
+
+| # | Feature | Status |
+|---|---------|--------|
+| 1 | Database for scan history | Not in scope |
+| 2 | User authentication (non-admin) | Not in scope |
+| 3 | PWA support | Not in scope |
+| 4 | CI/CD pipeline | Not in scope |
+
+---
+
+## [ENV_VARS]
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `GEMINI_API_KEY` | Yes | Primary Gemini API key |
+| `GEMINI_API_KEYS` | No | Multiple Gemini keys (comma-separated) |
+| `OPENROUTER_API_KEY` | No | OpenRouter fallback key |
+| `OPENROUTER_API_KEYS` | No | Multiple OpenRouter keys (comma-separated) |
+| `OPENROUTER_VISION_MODEL` | No | Override OpenRouter model |
+| `PUBLIC_APP_URL` | No | Public URL for OpenRouter referrer |

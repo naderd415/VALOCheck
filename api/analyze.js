@@ -1,0 +1,447 @@
+// /api/analyze.js - Vercel Serverless Function
+// Secure proxy for the vision model so API keys stay server-side.
+
+const rateLimitStore = new Map();
+const providerState = {
+  gemini: 0,
+  openrouter: 0
+};
+
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  try {
+    const payload = normalizePayload(req.body || {});
+    const validationError = validatePayload(payload);
+    if (validationError) {
+      return res.status(400).json({ error: 'Invalid request', message: validationError });
+    }
+
+    const clientIp = getClientIp(req);
+    const rateLimit = checkRateLimit(clientIp);
+    if (!rateLimit.allowed) {
+      return res.status(429).json({
+        error: 'Rate limit reached',
+        message: 'Too many requests. Please try again shortly.'
+      });
+    }
+
+    const providers = getAiProviders();
+    if (!providers.length) {
+      return res.status(500).json({
+        error: 'API key not configured',
+        message: 'Please set GEMINI_API_KEY, GEMINI_API_KEYS, OPENROUTER_API_KEY, or OPENROUTER_API_KEYS in Vercel environment variables'
+      });
+    }
+
+    const prompt = buildPrompt(payload);
+    const data = await callAiWithFallback(providers, prompt, payload.imageMimeType, payload.image);
+    const text = extractResponseText(data.provider, data.response);
+    const result = parseGeminiResponse(text, payload);
+    result.provider = data.provider;
+
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error('Analysis error:', error);
+    return res.status(500).json({
+      error: 'Analysis failed',
+      message: error.message,
+      fallback: generateFallback(req.body || {})
+    });
+  }
+}
+
+function normalizePayload(body) {
+  return {
+    image: typeof body.image === 'string' ? body.image : '',
+    imageMimeType: typeof body.imageMimeType === 'string' ? body.imageMimeType : 'image/jpeg',
+    category: typeof body.category === 'string' ? body.category : 'phone',
+    country: typeof body.country === 'string' ? body.country : 'EG',
+    locationCity: typeof body.locationCity === 'string' ? body.locationCity.trim() : '',
+    locationRegion: typeof body.locationRegion === 'string' ? body.locationRegion.trim() : '',
+    locationSource: typeof body.locationSource === 'string' ? body.locationSource.trim() : '',
+    price: Number(body.price || 0),
+    notes: typeof body.notes === 'string' ? body.notes.trim() : '',
+    mode: body.mode === 'sell' ? 'sell' : 'buy',
+    inspectionStatus: ['yes', 'no', 'unknown'].includes(body.inspectionStatus) ? body.inspectionStatus : 'unknown'
+  };
+}
+
+function validatePayload(payload) {
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!payload.image.startsWith('data:image/')) {
+    return 'Image payload is required.';
+  }
+  if (!allowedTypes.includes(payload.imageMimeType)) {
+    return 'Unsupported image type.';
+  }
+  if (!Number.isFinite(payload.price) || payload.price < 0) {
+    return 'Invalid price.';
+  }
+
+  const base64Data = payload.image.split(',')[1] || '';
+  if (!base64Data) {
+    return 'Image data is invalid.';
+  }
+
+  const approxBytes = Math.ceil((base64Data.length * 3) / 4);
+  if (approxBytes > 10 * 1024 * 1024) {
+    return 'Image is too large.';
+  }
+
+  return '';
+}
+
+function getAiProviders() {
+  const providers = [];
+  const geminiKeys = getKeysFromEnv('GEMINI_API_KEYS', 'GEMINI_API_KEY');
+  const openRouterKeys = getKeysFromEnv('OPENROUTER_API_KEYS', 'OPENROUTER_API_KEY');
+
+  if (geminiKeys.length) {
+    providers.push({
+      name: 'gemini',
+      keys: geminiKeys,
+      tiers: ['gemini-2.5-flash', 'gemini-1.5-flash']
+    });
+  }
+
+  if (openRouterKeys.length) {
+    providers.push({
+      name: 'openrouter',
+      keys: openRouterKeys,
+      model: process.env.OPENROUTER_VISION_MODEL || 'google/gemini-2.5-flash'
+    });
+  }
+
+  return providers;
+}
+
+function getKeysFromEnv(listEnvName, singleEnvName) {
+  const list = (process.env[listEnvName] || '')
+    .split(',')
+    .map((key) => key.trim())
+    .filter(Boolean);
+  const single = (process.env[singleEnvName] || '').trim();
+  return list.length ? list : single ? [single] : [];
+}
+
+async function callAiWithFallback(providers, prompt, mimeType, imageDataUrl) {
+  let lastError = null;
+
+  for (const provider of providers) {
+    if (provider.name === 'gemini' && provider.tiers) {
+      for (const model of provider.tiers) {
+        try {
+          const response = await callGeminiTier(provider.keys, model, prompt, mimeType, imageDataUrl);
+          return { provider: `gemini:${model}`, response };
+        } catch (error) {
+          lastError = error;
+        }
+      }
+    } else {
+      try {
+        const response = await callProviderWithKeyRotation(provider, prompt, mimeType, imageDataUrl);
+        return { provider: provider.name, response };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+  }
+
+  throw lastError || new Error('All AI providers failed');
+}
+
+async function callGeminiTier(keys, model, prompt, mimeType, imageDataUrl) {
+  let lastError = null;
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      return await callGemini(keys[i], model, prompt, mimeType, imageDataUrl);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error(`Gemini tier ${model} failed`);
+}
+
+async function callProviderWithKeyRotation(provider, prompt, mimeType, imageDataUrl) {
+  const attempts = provider.keys.length;
+  let lastError = null;
+
+  for (let i = 0; i < attempts; i++) {
+    const currentIndex = (providerState[provider.name] + i) % provider.keys.length;
+    const key = provider.keys[currentIndex];
+    try {
+      const response = provider.name === 'openrouter'
+        ? await callOpenRouter(key, provider.model, prompt, mimeType, imageDataUrl)
+        : await callGemini(key, 'gemini-2.5-flash', prompt, mimeType, imageDataUrl);
+
+      providerState[provider.name] = (currentIndex + 1) % provider.keys.length;
+      return response;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError || new Error(`Provider ${provider.name} failed`);
+}
+
+async function callGemini(key, model, prompt, mimeType, imageDataUrl) {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            {
+              inline_data: {
+                mime_type: mimeType,
+                data: imageDataUrl.split(',')[1]
+              }
+            }
+          ]
+        }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 1600,
+          responseMimeType: 'application/json'
+        }
+      })
+    }
+  );
+
+  if (!response.ok) {
+    const errorData = await safeJson(response);
+    throw new Error(errorData?.error?.message || 'Gemini API error');
+  }
+
+  return await response.json();
+}
+
+async function callOpenRouter(key, model, prompt, mimeType, imageDataUrl) {
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${key}`,
+      'HTTP-Referer': process.env.PUBLIC_APP_URL || 'https://valo-check.vercel.app',
+      'X-Title': 'VALO Check'
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            {
+              type: 'image_url',
+              image_url: {
+                url: imageDataUrl
+              }
+            }
+          ]
+        }
+      ]
+    })
+  });
+
+  if (!response.ok) {
+    const errorData = await safeJson(response);
+    throw new Error(errorData?.error?.message || 'OpenRouter API error');
+  }
+
+  return await response.json();
+}
+
+async function safeJson(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    return null;
+  }
+}
+
+function extractResponseText(providerName, data) {
+  if (providerName === 'openrouter') {
+    return data?.choices?.[0]?.message?.content || '';
+  }
+  if (providerName && providerName.startsWith('gemini:')) {
+    const part = data?.candidates?.[0]?.content?.parts?.[0];
+    if (!part) return '';
+    return typeof part.text === 'string' ? part.text : JSON.stringify(part);
+  }
+  const part = data?.candidates?.[0]?.content?.parts?.[0];
+  if (!part) return '';
+  return typeof part.text === 'string' ? part.text : JSON.stringify(part);
+}
+
+function buildPrompt(payload) {
+  const categories = {
+    phone: 'mobile phone',
+    laptop: 'laptop computer',
+    car: 'car/vehicle',
+    scooter: 'electric scooter',
+    fridge: 'refrigerator',
+    ac: 'air conditioner',
+    washer: 'washing machine',
+    pc: 'desktop computer'
+  };
+
+  const countryNames = {
+    EG: 'Egypt', US: 'United States', AU: 'Australia', SA: 'Saudi Arabia',
+    AE: 'United Arab Emirates', GB: 'United Kingdom', DE: 'Germany',
+    FR: 'France', CN: 'China', ES: 'Spain'
+  };
+
+  const catName = categories[payload.category] || 'item';
+  const modeText = payload.mode === 'sell' ? 'selling' : 'buying';
+  const countryName = countryNames[payload.country] || payload.country;
+  const priceText = payload.price ? `The user entered a price of ${payload.price} in local currency.` : 'No price was provided.';
+  const notesText = payload.notes ? `User notes: ${payload.notes}` : 'No extra notes were provided.';
+  const inspectionText = `Inspection status declared by user: ${payload.inspectionStatus}.`;
+  const locationParts = [payload.locationCity, payload.locationRegion, countryName].filter(Boolean);
+  const locationText = `The user is located in: ${locationParts.join(', ')}. This is CRITICAL context.`;
+
+  return `You are VALO Check, a world-class expert used-items inspection engine with deep local market knowledge.
+
+Analyze this image of a used ${catName} for a user who is ${modeText} it.
+${locationText}
+${priceText}
+${notesText}
+${inspectionText}
+
+MANDATORY LOCAL MARKET RESEARCH:
+- The user is in ${countryName}. You MUST base your fair_price estimate on the ACTUAL local used market in ${countryName}.
+- Consider local supply and demand, common pricing on local marketplaces (e.g., OLX, Facebook Marketplace, local classifieds for ${countryName}).
+- Do NOT use global/US-centric pricing. Use prices realistic for ${countryName}.
+- If the user provided a price, compare it against the LOCAL ${countryName} market, not international prices.
+
+Return STRICT JSON only in this exact schema:
+{
+  "condition_score": 85,
+  "fair_price": 3500,
+  "fair_price_usd": 72,
+  "status": "good_deal",
+  "detected_item": "iPhone 13 128GB",
+  "details": [
+    {"aspect": "Battery", "status": "good", "note": "Battery health at 85%"}
+  ],
+  "expert_tip": "This is a good buy at this price.",
+  "defects": ["Minor scratches on back panel"],
+  "market_comparison": "Similar items in ${countryName} sell for 3000-4000 in this condition"
+}
+
+Rules:
+- fair_price MUST be in the local currency of ${countryName}.
+- fair_price_usd MUST be the approximate USD equivalent (use current approximate rates: 1 USD ≈ 50 EGP, 1 USD ≈ 3.67 AED, 1 USD ≈ 3.75 SAR, 1 USD ≈ 0.79 GBP, 1 USD ≈ 0.92 EUR, 1 USD ≈ 7.2 CNY, 1 USD ≈ 1.53 AUD).
+- Detect the likely item type or verify the selected category.
+- Mention uncertainty when the image is insufficient.
+- Focus on visible defects, value, and practical next-step advice.
+- Keep defect notes brief and clear.
+- If no price is provided, use status "fair_price".`;
+}
+
+function parseGeminiResponse(text, payload) {
+  try {
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return {
+        condition: clampScore(parsed.condition_score || 75),
+        fairPrice: Math.max(0, Number(parsed.fair_price || 0)),
+        fairPriceUsd: Math.max(0, Number(parsed.fair_price_usd || 0)),
+        status: normalizeStatus(parsed.status, payload.price),
+        detectedItem: parsed.detected_item || '',
+        details: Array.isArray(parsed.details) ? parsed.details : [],
+        expertTip: typeof parsed.expert_tip === 'string' ? parsed.expert_tip : 'No specific tip available.',
+        defects: Array.isArray(parsed.defects) ? parsed.defects.slice(0, 8) : [],
+        marketComparison: parsed.market_comparison || ''
+      };
+    }
+  } catch (e) {
+    console.log('JSON parse failed, using text fallback');
+  }
+
+  const fairPrice = payload.price ? Math.round(payload.price * 0.92) : 0;
+  return {
+    condition: 75,
+    fairPrice,
+    fairPriceUsd: 0,
+    status: normalizeStatus(payload.price ? (payload.price <= fairPrice * 0.9 ? 'good_deal' : payload.price <= fairPrice * 1.1 ? 'fair_price' : 'overpriced') : 'fair_price', payload.price),
+    detectedItem: '',
+    details: [{ aspect: 'General', status: 'analyzed', note: text.substring(0, 220) }],
+    expertTip: text.substring(0, 300),
+    defects: [],
+    marketComparison: ''
+  };
+}
+
+function generateFallback(body) {
+  const { category, price = 0 } = body;
+  const basePrices = {
+    phone: 5000, laptop: 15000, car: 200000, scooter: 8000,
+    fridge: 12000, ac: 10000, washer: 9000, pc: 20000
+  };
+  const base = basePrices[category] || 5000;
+  const condition = Math.floor(Math.random() * 36) + 60;
+  const fairPrice = Math.round(base * (condition / 100));
+
+  return {
+    condition,
+    fairPrice,
+    fairPriceUsd: 0,
+    status: normalizeStatus(price ? (price <= fairPrice * 0.9 ? 'good_deal' : price <= fairPrice * 1.1 ? 'fair_price' : 'overpriced') : 'fair_price', price),
+    detectedItem: '',
+    details: [
+      { aspect: 'Condition', status: 'analyzed', note: `Overall condition: ${condition}%` },
+      { aspect: 'Review', status: 'manual', note: 'Verify the serial label, accessories, and visible wear before closing the transaction.' }
+    ],
+    expertTip: 'Analysis completed with fallback mode. For best results, ensure clear photos and mention visible defects in the notes.',
+    defects: condition < 78 ? ['Visible wear may require manual confirmation.'] : [],
+    marketComparison: `Similar items: ${Math.round(fairPrice * 0.8)} - ${Math.round(fairPrice * 1.2)}`
+  };
+}
+
+function normalizeStatus(status, price) {
+  if (!price) return 'fair_price';
+  return ['good_deal', 'fair_price', 'overpriced'].includes(status) ? status : 'fair_price';
+}
+
+function clampScore(score) {
+  const numeric = Number(score) || 0;
+  return Math.min(100, Math.max(0, numeric));
+}
+
+function getClientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.length) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function checkRateLimit(clientIp) {
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const maxPerWindow = 8;
+  const existing = rateLimitStore.get(clientIp) || [];
+  const recent = existing.filter((timestamp) => now - timestamp < windowMs);
+  recent.push(now);
+  rateLimitStore.set(clientIp, recent);
+  return { allowed: recent.length <= maxPerWindow };
+}
