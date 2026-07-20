@@ -17,8 +17,5 @@
     { "src": "/cookies", "dest": "/frontend/cookies.html" },
     { "src": "/terms", "dest": "/frontend/terms.html" },
     { "src": "/(.*)", "dest": "/frontend/index.html" }
-  ],
-  "env": {
-    "GEMINI_API_KEY": "@gemini-api-key"
-  }
+  ]
 }
