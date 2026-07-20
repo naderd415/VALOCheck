@@ -1,13 +1,22 @@
 {
   "name": "valo-check",
-  "version": "1.0.0",
-  "description": "VALO Check - Smart Value Inspector with AI",
+  "version": "2.0.0",
+  "description": "VALO Check V2 - Smart Value Inspector with AI (Standalone, Multi-API)",
+  "main": "server.js",
   "scripts": {
-    "dev": "vercel dev",
+    "start": "node server.js",
+    "dev": "node server.js",
     "deploy": "vercel --prod"
   },
-  "dependencies": {},
+  "dependencies": {
+    "express": "^4.21.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5"
+  },
   "devDependencies": {
     "vercel": "latest"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   }
 }

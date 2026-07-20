@@ -374,6 +374,18 @@
             margin: 10px auto; display: block;
         }
         .notes-input:focus { border-color: var(--accent-green); }
+
+        /* ═══ SPECS INPUT ═══ */
+        .specs-section { margin-top: 16px; }
+        .specs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 10px; }
+        .spec-field { display: flex; flex-direction: column; gap: 4px; }
+        .spec-field label { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+        .spec-field input, .spec-field select {
+            background: var(--bg-glass); border: 1px solid var(--border-glass);
+            border-radius: 8px; padding: 8px 10px; color: var(--text-primary);
+            font-family: inherit; font-size: 12px; outline: none; transition: all 0.2s;
+        }
+        .spec-field input:focus, .spec-field select:focus { border-color: var(--accent-green); }
         .form-grid {
             display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 14px; max-width: 760px; margin: 0 auto 12px;
@@ -812,6 +824,7 @@
         <div class="ad-label">Advertisement</div>
         <div class="ad-box" id="adBox0">Ad Space - Controlled from Admin Panel</div>
     </div>
+    <div class="ad-section" id="adManagerHeader" style="display:none;"></div>
 
     <!-- Navbar -->
     <nav class="navbar" id="navbar">
@@ -967,6 +980,12 @@
                 <div class="price-label" data-key="enterNotes" id="notesLabel">ملاحظات إضافية (اختياري)</div>
                 <textarea class="notes-input" id="notesInput" placeholder="مثال: التليفون فيه خدش خفيف في الشاشة، البطارية تستحمل يوم كامل..."></textarea>
                 <div class="form-hint" id="notesHint">اكتب أي عيوب ظاهرة أو حالة البطارية أو ما إذا تم فحص الجهاز يدويًا. كل معلومة تساعد في تحسين التقييم.</div>
+
+                <!-- Dynamic Specs Input -->
+                <div class="specs-section" id="specsSection" style="margin-top:16px;display:none;">
+                    <div class="price-label">📋 <span data-key="deviceSpecs">مواصفات الجهاز (اختياري)</span></div>
+                    <div class="specs-grid" id="specsGrid"></div>
+                </div>
                 <button class="btn btn-primary btn-lg" id="analyzeBtn" onclick="startAnalysis()">
                     🔬 <span data-key="btnAnalyze">ابدأ الفحص بالخبير</span>
                 </button>
@@ -1041,6 +1060,7 @@
             <div class="ad-label">Advertisement</div>
             <div class="ad-box" id="adBox1">مساحة إعلانية - يمكن التحكم فيها من لوحة الإدارة</div>
         </div>
+        <div class="ad-section" id="adManagerSidebar" style="display:none;"></div>
 
         <!-- Results -->
         <div class="results-section" id="resultsSection">
@@ -1075,6 +1095,7 @@
                     <h3>🔍 <span data-key="analysisDetails">تفاصيل التحليل</span></h3>
                     <!-- Filled by JS -->
                 </div>
+                <div class="ad-section" id="adManagerInReport" style="display:none;margin:16px 0;"></div>
 
                 <div class="expert-tip" id="expertTip">
                     <div class="expert-tip-icon">💡</div>
@@ -1223,6 +1244,7 @@
             compressedImages: [],
             isAnalyzing: false,
             lastResult: null,
+            specs: {},
             features: {
                 autoCountry: true,
                 ads: true,
@@ -1275,6 +1297,7 @@
                 whySubtitle: 'أدوات ذكية لحماية جيبك من الغش',
                 featAI: 'خبير اصطناعي متطور',
                 featAIDesc: 'نستخدم محرك الخبير الذكي لتحليل دقيق للصور',
+                deviceSpecs: 'مواصفات الجهاز (اختياري)',
                 featPrice: 'تقدير القيمة العادلة',
                 featPriceDesc: 'مقارنة فورية مع أسعار السوق لمعرفة السعر المناسب',
                 featPrivacy: 'خصوصية تامة',
@@ -1404,6 +1427,7 @@
                 whySubtitle: 'Smart tools to protect your wallet from scams',
                 featAI: 'Advanced AI Expert',
                 featAIDesc: 'We use Expert AI engine for precise image analysis',
+                deviceSpecs: 'Device Specs (optional)',
                 featPrice: 'Fair Value Estimation',
                 featPriceDesc: 'Instant comparison with market prices',
                 featPrivacy: 'Full Privacy',
@@ -1538,6 +1562,7 @@
                 whySubtitle: 'Outils intelligents pour protéger votre portefeuille',
                 featAI: 'IA Expert Avancée',
                 featAIDesc: 'Analyse précise des images par moteur IA expert',
+                deviceSpecs: 'Spécifications (optionnel)',
                 featPrice: 'Estimation du Prix Juste',
                 featPriceDesc: 'Comparaison instantanée avec les prix du marché',
                 featPrivacy: 'Confidentialité Totale',
@@ -1640,6 +1665,7 @@
                 whySubtitle: 'Intelligente Tools zum Schutz Ihres Geldbeutels',
                 featAI: 'Fortgeschrittene KI-Expertise',
                 featAIDesc: 'Präzise Bildanalyse durch KI-Expertengine',
+                deviceSpecs: 'Gerätespezifikationen (optional)',
                 featPrice: 'Faire Wertschätzung',
                 featPriceDesc: 'Sofortiger Vergleich mit Marktpreisen',
                 featPrivacy: 'Volle Privatsphäre',
@@ -1742,6 +1768,7 @@
                 whySubtitle: '保护您钱包的智能工具',
                 featAI: '先进的AI专家',
                 featAIDesc: '使用AI专家引擎进行精确图像分析',
+                deviceSpecs: '设备规格（可选）',
                 featPrice: '公平价格估算',
                 featPriceDesc: '与市场价格即时比较',
                 featPrivacy: '完全隐私',
@@ -1844,6 +1871,7 @@
                 whySubtitle: 'Herramientas inteligentes para proteger su billetera',
                 featAI: 'IA Experta Avanzada',
                 featAIDesc: 'Análisis preciso de imágenes por motor IA experto',
+                deviceSpecs: 'Especificaciones (opcional)',
                 featPrice: 'Estimation de Precio Justo',
                 featPriceDesc: 'Comparación instantánea con precios del mercado',
                 featPrivacy: 'Privacidad Total',
@@ -1990,6 +2018,7 @@
             initLang();
             renderCategories();
             renderGuide();
+            renderSpecs();
             updateCurrency();
             setupEventListeners();
             checkDailyLimit();
@@ -2114,6 +2143,7 @@
                 STATE.category = e.target.value;
                 renderCategories();
                 renderGuide();
+                renderSpecs();
                 syncBlogWithCategory();
             });
 
@@ -2264,6 +2294,84 @@
             `;
         }
 
+        // ═══ SPECS INPUT ═══
+        function renderSpecs() {
+            const section = document.getElementById('specsSection');
+            const grid = document.getElementById('specsGrid');
+            if (!section || !grid) return;
+            const cat = STATE.category;
+
+            const specsConfig = {
+                phone: [
+                    { key: 'ram', labelAr: 'الرام', labelEn: 'RAM', type: 'select', options: ['', '2GB', '3GB', '4GB', '6GB', '8GB', '12GB', '16GB'] },
+                    { key: 'storage', labelAr: 'المساحة', labelEn: 'Storage', type: 'select', options: ['', '16GB', '32GB', '64GB', '128GB', '256GB', '512GB', '1TB'] },
+                    { key: 'boxStatus', labelAr: 'حالة العلبة', labelEn: 'Box', type: 'select', options: ['', 'متوفرة', 'غير متوفرة'] },
+                    { key: 'chargerStatus', labelAr: 'حالة الشاحن', labelEn: 'Charger', type: 'select', options: ['', 'أصلي', 'غير أصلي', 'غير متوفر'] }
+                ],
+                laptop: [
+                    { key: 'cpu', labelAr: 'المعالج', labelEn: 'CPU', type: 'text', placeholder: 'مثال: Core i5-12400' },
+                    { key: 'ram', labelAr: 'الرام', labelEn: 'RAM', type: 'select', options: ['', '4GB', '8GB', '16GB', '32GB', '64GB'] },
+                    { key: 'storage', labelAr: 'التخزين', labelEn: 'Storage', type: 'select', options: ['', '128GB SSD', '256GB SSD', '512GB SSD', '1TB SSD', '256GB HDD', '1TB HDD'] },
+                    { key: 'gpu', labelAr: 'كارت الشاشة', labelEn: 'GPU', type: 'text', placeholder: 'مثال: RTX 3060' }
+                ],
+                pc: [
+                    { key: 'cpu', labelAr: 'المعالج', labelEn: 'CPU', type: 'text', placeholder: 'مثال: Ryzen 5 5600' },
+                    { key: 'ram', labelAr: 'الرام', labelEn: 'RAM', type: 'select', options: ['', '4GB', '8GB', '16GB', '32GB', '64GB', '128GB'] },
+                    { key: 'storage', labelAr: 'التخزين', labelEn: 'Storage', type: 'select', options: ['', '256GB SSD', '512GB SSD', '1TB SSD', '2TB SSD', '1TB HDD'] },
+                    { key: 'gpu', labelAr: 'كارت الشاشة', labelEn: 'GPU', type: 'text', placeholder: 'مثال: RTX 4070' }
+                ],
+                car: [
+                    { key: 'year', labelAr: 'سنة الصنع', labelEn: 'Year', type: 'text', placeholder: 'مثال: 2020' },
+                    { key: 'mileage', labelAr: 'الكيلومترات', labelEn: 'Mileage', type: 'text', placeholder: 'مثال: 50000 كم' },
+                    { key: 'licenseStatus', labelAr: 'حالة الرخصة', labelEn: 'License', type: 'select', options: ['', 'سارية', 'منتهية', 'غير معروفة'] }
+                ],
+                scooter: [
+                    { key: 'year', labelAr: 'سنة الصنع', labelEn: 'Year', type: 'text', placeholder: 'مثال: 2022' },
+                    { key: 'mileage', labelAr: 'الكيلومترات', labelEn: 'Mileage', type: 'text', placeholder: 'مثال: 2000 كم' }
+                ],
+                fridge: [
+                    { key: 'year', labelAr: 'سنة الشراء', labelEn: 'Purchase Year', type: 'text', placeholder: 'مثال: 2021' }
+                ],
+                ac: [
+                    { key: 'year', labelAr: 'سنة الشراء', labelEn: 'Purchase Year', type: 'text', placeholder: 'مثال: 2020' }
+                ],
+                washer: [
+                    { key: 'year', labelAr: 'سنة الشراء', labelEn: 'Purchase Year', type: 'text', placeholder: 'مثال: 2022' }
+                ],
+                other: [
+                    { key: 'year', labelAr: 'العمر التقريبي', labelEn: 'Approx Age', type: 'text', placeholder: 'مثال: 3 سنوات' }
+                ]
+            };
+
+            const fields = specsConfig[cat] || [];
+            if (!fields.length) { section.style.display = 'none'; return; }
+            section.style.display = 'block';
+
+            const isAr = STATE.lang === 'ar';
+            grid.innerHTML = fields.map(f => {
+                const val = STATE.specs?.[f.key] || '';
+                if (f.type === 'select') {
+                    const opts = f.options.map(o => `<option value="${o}"${o === val ? ' selected' : ''}>${o || ''}</option>`).join('');
+                    return `<div class="spec-field"><label>${isAr ? f.labelAr : f.labelEn}</label><select onchange="setSpec('${f.key}', this.value)">${opts}</select></div>`;
+                }
+                return `<div class="spec-field"><label>${isAr ? f.labelAr : f.labelEn}</label><input type="text" value="${val}" placeholder="${f.placeholder || ''}" onchange="setSpec('${f.key}', this.value)"></div>`;
+            }).join('');
+        }
+
+        function setSpec(key, value) {
+            if (!STATE.specs) STATE.specs = {};
+            STATE.specs[key] = value;
+        }
+
+        function collectSpecs() {
+            if (!STATE.specs) STATE.specs = {};
+            document.querySelectorAll('#specsGrid input, #specsGrid select').forEach(el => {
+                const key = el.getAttribute('onchange')?.match(/'([^']+)'/)?.[1];
+                if (key) STATE.specs[key] = el.value;
+            });
+            return STATE.specs;
+        }
+
         // ═══ CATEGORIES ═══
         function renderCategories() {
             const grid = document.getElementById('categoryGrid');
@@ -2283,6 +2391,7 @@
                     document.getElementById('categorySelect').value = key;
                     renderCategories();
                     renderGuide();
+                    renderSpecs();
                     syncBlogWithCategory();
                 };
                 div.innerHTML = `
@@ -2502,6 +2611,7 @@
 
         async function requestAnalysis() {
             const images = STATE.compressedImages.length ? STATE.compressedImages : [STATE.compressedImageDataUrl || STATE.imageDataUrl];
+            const specs = collectSpecs();
             try {
                 const response = await fetch(CONFIG.apiEndpoint, {
                     method: 'POST',
@@ -2512,13 +2622,10 @@
                         imageMimeType: STATE.image?.type || 'image/jpeg',
                         category: STATE.category,
                         country: STATE.country,
-                        locationCity: STATE.location.city,
-                        locationRegion: STATE.location.region,
-                        locationSource: STATE.location.source,
                         price: parseFloat(document.getElementById('priceInput').value) || 0,
                         notes: document.getElementById('notesInput').value.trim(),
-                        inspectionStatus: document.getElementById('inspectionStatus')?.value || 'unknown',
-                        mode: STATE.mode
+                        mode: STATE.mode,
+                        specs: specs
                     })
                 });
 
@@ -2900,53 +3007,69 @@
                     const el = document.getElementById(id);
                     if (el) el.style.display = adsEnabled ? 'block' : 'none';
                 });
+                // Load Ads Manager custom ads
+                if (adsEnabled) {
+                    const delay = parseInt(localStorage.getItem('valo_ad_delay') || '3');
+                    const mobile = localStorage.getItem('valo_ad_mobile') !== 'false';
+                    const isMobile = window.innerWidth < 768;
+                    if (!isMobile || mobile) {
+                        ['header', 'sidebar', 'inReport'].forEach((pos, i) => {
+                            const enabled = localStorage.getItem('valo_ad_' + pos + '_enabled') !== 'false';
+                            const code = localStorage.getItem('valo_ad_' + pos + '_code') || '';
+                            if (enabled && code) {
+                                const el = document.getElementById('adManager' + pos.charAt(0).toUpperCase() + pos.slice(1));
+                                if (el) {
+                                    setTimeout(() => {
+                                        el.innerHTML = code;
+                                        el.style.display = 'block';
+                                        // Track impression
+                                        const count = parseInt(localStorage.getItem('valo_ad_impressions') || '0');
+                                        localStorage.setItem('valo_ad_impressions', count + 1);
+                                    }, (delay + i) * 1000);
+                                }
+                            }
+                        });
+                    }
+                }
             } catch (e) { /* silent */ }
         }
 
         function normalizeAnalysisResult(data) {
             const c = COUNTRIES[STATE.country];
             const price = parseFloat(document.getElementById('priceInput').value) || 0;
-            const statusMap = {
-                good_deal: {
-                    text: getText('goodDeal'),
-                    statusClass: 'good',
-                    statusIcon: '✅',
-                    gaugeClass: 'good',
-                },
-                fair_price: {
-                    text: getText('fairPrice'),
-                    statusClass: 'fair',
-                    statusIcon: '⚖️',
-                    gaugeClass: 'fair',
-                },
-                overpriced: {
-                    text: getText('overpriced'),
-                    statusClass: 'bad',
-                    statusIcon: '⚠️',
-                    gaugeClass: 'bad',
-                }
-            };
-
-            const mapped = statusMap[data.status] || statusMap.fair_price;
             const fairPrice = Math.max(0, Number(data.fairPrice || data.fair_price || 0));
-            const fairPriceUsd = Math.max(0, Number(data.fairPriceUsd || data.fair_price_usd || 0));
             const diff = price > 0 ? price - fairPrice : 0;
+            const condition = Math.min(100, Math.max(0, Number(data.condition || data.condition_score || 0) || 75));
+
+            // Handle V2 format (verdict based status detection)
+            let statusText, statusClass, statusIcon, gaugeClass;
+            if (data.verdict && data.verdict.includes('ممتاز') || data.verdict?.includes('جيد') || (price && price <= fairPrice * 0.9)) {
+                statusText = getText('goodDeal'); statusClass = 'good'; statusIcon = '✅'; gaugeClass = 'good';
+            } else if (data.verdict && (data.verdict.includes('عادل') || data.verdict.includes('معقول')) || (price && price <= fairPrice * 1.1)) {
+                statusText = getText('fairPrice'); statusClass = 'fair'; statusIcon = '⚖️'; gaugeClass = 'fair';
+            } else if (data.status && ['good_deal','fair_price','overpriced'].includes(data.status)) {
+                const m = { good_deal: { text: getText('goodDeal'), sc: 'good', si: '✅', gc: 'good' }, fair_price: { text: getText('fairPrice'), sc: 'fair', si: '⚖️', gc: 'fair' }, overpriced: { text: getText('overpriced'), sc: 'bad', si: '⚠️', gc: 'bad' } }[data.status];
+                statusText = m.text; statusClass = m.sc; statusIcon = m.si; gaugeClass = m.gc;
+            } else {
+                statusText = getText('fairPrice'); statusClass = 'fair'; statusIcon = '⚖️'; gaugeClass = 'fair';
+            }
 
             return {
-                status: mapped.text,
-                statusClass: mapped.statusClass,
-                statusIcon: mapped.statusIcon,
-                gaugeClass: mapped.gaugeClass,
-                condition: Math.min(100, Math.max(0, Number(data.condition || data.condition_score || 0) || 75)),
-                fairPrice,
-                fairPriceUsd,
+                status: statusText, statusClass, statusIcon, gaugeClass,
+                condition: condition,
+                fairPrice, fairPriceUsd: Math.max(0, Number(data.fairPriceUsd || data.fair_price_usd || 0)),
                 price,
                 savings: diff < 0 ? Math.abs(diff) : 0,
                 overpay: diff > 0 ? diff : 0,
                 details: buildNormalizedDetails(data),
-                expertTip: data.expertTip || data.expert_tip || (STATE.lang === 'ar' ? 'راجع النتيجة وتحقق يدويًا من النقاط الحساسة قبل إتمام العملية.' : 'Review the result and manually verify the critical points before closing the deal.'),
-                defects: (data.defects || []).map(defect => stripHtml(String(defect))),
-                currency: c.currency
+                expertTip: data.expertTip || data.expert_tip || data.verdict || (STATE.lang === 'ar' ? 'راجع النتيجة وتحقق يدويًا من النقاط الحساسة قبل إتمام العملية.' : 'Review the result and manually verify the critical points before closing the deal.'),
+                defects: (data.defects || data.visual_damage_notes || []).map(d => stripHtml(String(d))),
+                currency: c.currency,
+                detectedModel: data.detected_model || data.detectedItem || data.detected_item || '',
+                specsSummary: data.specs_summary || '',
+                prosList: data.pros || [],
+                consList: data.cons || [],
+                safetyTips: data.safety_tips || []
             };
         }
 
@@ -2997,6 +3120,11 @@
                 ? result.defects.map(defect => `<li>${escapeHtml(defect)}</li>`).join('')
                 : `<li>${STATE.lang === 'ar' ? 'لم يتم رصد عيوب واضحة من الصور الحالية.' : 'No obvious defects were detected from the provided images.'}</li>`;
             const detailItems = (result.details || []).map(detail => `<li>${detail.text}</li>`).join('');
+            const specItems = result.specsSummary ? `<p style="white-space:pre-wrap;margin:0">${escapeHtml(result.specsSummary)}</p>` : '';
+            const detectedModelHtml = result.detectedModel ? `<div><strong>${STATE.lang === 'ar' ? 'الموديل المكتشف' : 'Detected Model'}:</strong> ${escapeHtml(result.detectedModel)}</div>` : '';
+            const prosHtml = (result.prosList || []).length ? result.prosList.map(p => `<li>${escapeHtml(p)}</li>`).join('') : '';
+            const consHtml = (result.consList || []).length ? result.consList.map(c => `<li>${escapeHtml(c)}</li>`).join('') : '';
+            const safetyHtml = (result.safetyTips || []).length ? result.safetyTips.map(s => `<li>${escapeHtml(s)}</li>`).join('') : '';
 
             reportWindow.document.write(`
                 <!DOCTYPE html>
@@ -3031,6 +3159,7 @@
                             <div>${STATE.lang === 'ar' ? 'الدولة' : 'Country'}: ${escapeHtml(COUNTRIES[STATE.country].name)}</div>
                             <div>${STATE.lang === 'ar' ? 'السعر العادل' : 'Fair Price'}: ${result.fairPrice.toLocaleString()} ${escapeHtml(result.currency)}</div>
                             <div>${STATE.lang === 'ar' ? 'السعر المدخل' : 'Entered Price'}: ${result.price ? `${result.price.toLocaleString()} ${escapeHtml(result.currency)}` : '---'}</div>
+                            ${detectedModelHtml}
                         </div>
                         <div class="box">
                             <h3>${STATE.lang === 'ar' ? 'صورة المنتج' : 'Item Preview'}</h3>
@@ -3045,6 +3174,10 @@
                         <h3>${STATE.lang === 'ar' ? 'العيوب المكتشفة' : 'Detected Defects'}</h3>
                         <ul>${defectItems}</ul>
                     </div>
+                    ${specItems ? `<div class="box"><h3>${STATE.lang === 'ar' ? 'المواصفات' : 'Specifications'}</h3>${specItems}</div>` : ''}
+                    ${prosHtml ? `<div class="box"><h3>${STATE.lang === 'ar' ? 'الإيجابيات' : 'Pros'}</h3><ul>${prosHtml}</ul></div>` : ''}
+                    ${consHtml ? `<div class="box"><h3>${STATE.lang === 'ar' ? 'السلبيات' : 'Cons'}</h3><ul>${consHtml}</ul></div>` : ''}
+                    ${safetyHtml ? `<div class="box"><h3>${STATE.lang === 'ar' ? 'نصائح الأمان' : 'Safety Tips'}</h3><ul>${safetyHtml}</ul></div>` : ''}
                     <div class="box">
                         <h3>${STATE.lang === 'ar' ? 'إرشادات سريعة للمستخدم' : 'Quick User Guidelines'}</h3>
                         <ul>
@@ -3103,7 +3236,8 @@
                         canvas.height = h;
                         const ctx = canvas.getContext('2d');
                         ctx.drawImage(img, 0, 0, w, h);
-                        const compressed = canvas.toDataURL('image/jpeg', quality);
+                        const fmt = canvas.toDataURL('image/webp', quality).length < canvas.toDataURL('image/jpeg', quality).length ? 'image/webp' : 'image/jpeg';
+                        const compressed = canvas.toDataURL(fmt, quality);
                         resolve(compressed);
                     } catch (e) {
                         resolve(dataUrl);

@@ -307,6 +307,59 @@
             <button class="btn btn-green" onclick="saveAdSense()" style="margin-top:8px;">💾 حفظ كود AdSense</button>
         </div>
 
+        <!-- Ads Manager -->
+        <div class="section-title">📢 مدير الإعلانات (Ads Manager)</div>
+        <div class="grid-2">
+            <div class="card">
+                <h2>📌 إعلان رأس الصفحة (728x90)</h2>
+                <div class="toggle-switch" style="margin-bottom:12px;">
+                    <input type="checkbox" id="adHeaderToggle">
+                    <span style="font-size:13px;">تفعيل الإعلان</span>
+                </div>
+                <textarea id="adHeaderCode" style="width:100%;min-height:80px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-family:monospace;font-size:11px;resize:vertical;" placeholder='&lt;script async src="...">&lt;/script>'></textarea>
+                <button class="btn btn-green btn-sm" onclick="saveAd('header')" style="margin-top:8px;">💾 حفظ إعلان الرأس</button>
+            </div>
+            <div class="card">
+                <h2>📌 إعلان الشريط الجانبي (300x250)</h2>
+                <div class="toggle-switch" style="margin-bottom:12px;">
+                    <input type="checkbox" id="adSidebarToggle">
+                    <span style="font-size:13px;">تفعيل الإعلان</span>
+                </div>
+                <textarea id="adSidebarCode" style="width:100%;min-height:80px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-family:monospace;font-size:11px;resize:vertical;" placeholder='&lt;script async src="...">&lt;/script>'></textarea>
+                <button class="btn btn-green btn-sm" onclick="saveAd('sidebar')" style="margin-top:8px;">💾 حفظ إعلان الشريط</button>
+            </div>
+            <div class="card">
+                <h2>📌 إعلان داخل النتائج (In-Report)</h2>
+                <div class="toggle-switch" style="margin-bottom:12px;">
+                    <input type="checkbox" id="adInReportToggle">
+                    <span style="font-size:13px;">تفعيل الإعلان</span>
+                </div>
+                <textarea id="adInReportCode" style="width:100%;min-height:80px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-family:monospace;font-size:11px;resize:vertical;" placeholder='&lt;script async src="...">&lt;/script>'></textarea>
+                <button class="btn btn-green btn-sm" onclick="saveAd('inReport')" style="margin-top:8px;">💾 حفظ إعلان النتائج</button>
+            </div>
+            <div class="card">
+                <h2>⚙️ إعدادات الإعلانات</h2>
+                <div class="form-group">
+                    <label>تأخير ظهور الإعلانات (بالثواني)</label>
+                    <input type="number" id="adDelay" value="3" min="0" max="30">
+                </div>
+                <div class="toggle-switch" style="margin-top:12px;">
+                    <input type="checkbox" id="adVisibleOnMobile">
+                    <span style="font-size:13px;">إظهار على الموبايل</span>
+                </div>
+                <button class="btn btn-green btn-sm" onclick="saveAdSettings()" style="margin-top:8px;">💾 حفظ الإعدادات</button>
+            </div>
+        </div>
+        <div class="card" style="margin-top:16px;">
+            <h2>📊 إحصائيات الإعلانات</h2>
+            <div class="stats-row">
+                <div class="stat-box"><div class="num" id="adHeaderStatus">❌</div><div style="font-size:11px;color:var(--muted);">إعلان الرأس</div></div>
+                <div class="stat-box"><div class="num" id="adSidebarStatus">❌</div><div style="font-size:11px;color:var(--muted);">إعلان الشريط</div></div>
+                <div class="stat-box"><div class="num" id="adInReportStatus">❌</div><div style="font-size:11px;color:var(--muted);">إعلان النتائج</div></div>
+                <div class="stat-box"><div class="num" id="adCountStat">0</div><div style="font-size:11px;color:var(--muted);">مرات الظهور</div></div>
+            </div>
+        </div>
+
         <!-- System Logs -->
         <div class="section-title">📜 سجل النظام</div>
         <div class="card">
@@ -447,6 +500,7 @@
             updateDashboardStats();
             renderStoreProducts();
             loadAdSenseCode();
+            loadAdSettings();
             addLog('Admin panel initialized');
         });
 
@@ -809,6 +863,58 @@
             localStorage.setItem('valo_store_products', JSON.stringify(products));
             renderStoreProducts();
             addLog('Product deleted');
+        }
+
+        // ═══ ADS MANAGER ═══
+        function saveAd(position) {
+            const code = document.getElementById('ad' + position.charAt(0).toUpperCase() + position.slice(1) + 'Code').value.trim();
+            const enabled = document.getElementById('ad' + position.charAt(0).toUpperCase() + position.slice(1) + 'Toggle').checked;
+            localStorage.setItem('valo_ad_' + position + '_code', code);
+            localStorage.setItem('valo_ad_' + position + '_enabled', enabled);
+            updateAdStats();
+            addLog('Ad [' + position + '] saved' + (enabled ? ' (active)' : ' (disabled)'));
+            alert('تم حفظ إعلان ' + position + ' بنجاح!');
+        }
+
+        function saveAdSettings() {
+            const delay = parseInt(document.getElementById('adDelay').value) || 3;
+            const mobile = document.getElementById('adVisibleOnMobile').checked;
+            localStorage.setItem('valo_ad_delay', delay);
+            localStorage.setItem('valo_ad_mobile', mobile);
+            addLog('Ad settings updated (delay: ' + delay + 's, mobile: ' + mobile + ')');
+            alert('تم حفظ إعدادات الإعلانات!');
+        }
+
+        function loadAdSettings() {
+            const delay = localStorage.getItem('valo_ad_delay') || '3';
+            const mobile = localStorage.getItem('valo_ad_mobile') !== 'false';
+            const elDelay = document.getElementById('adDelay');
+            const elMobile = document.getElementById('adVisibleOnMobile');
+            if (elDelay) elDelay.value = delay;
+            if (elMobile) elMobile.checked = mobile;
+            ['header', 'sidebar', 'inReport'].forEach(pos => {
+                const code = localStorage.getItem('valo_ad_' + pos + '_code') || '';
+                const enabled = localStorage.getItem('valo_ad_' + pos + '_enabled') !== 'false';
+                const elCode = document.getElementById('ad' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'Code');
+                const elToggle = document.getElementById('ad' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'Toggle');
+                if (elCode) elCode.value = code;
+                if (elToggle) elToggle.checked = enabled;
+            });
+            updateAdStats();
+        }
+
+        function updateAdStats() {
+            ['header', 'sidebar', 'inReport'].forEach(pos => {
+                const enabled = localStorage.getItem('valo_ad_' + pos + '_enabled') !== 'false';
+                const code = localStorage.getItem('valo_ad_' + pos + '_code') || '';
+                const el = document.getElementById('ad' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'Status');
+                if (el) el.textContent = enabled && code ? '✅' : '❌';
+            });
+            const elCount = document.getElementById('adCountStat');
+            if (elCount) {
+                const count = parseInt(localStorage.getItem('valo_ad_impressions') || '0');
+                elCount.textContent = count;
+            }
         }
 
         // ═══ ADSENSE ═══
