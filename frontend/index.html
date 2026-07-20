@@ -199,20 +199,22 @@
         .nav-select {
             background: transparent; border: none; color: var(--text-primary);
             font-family: inherit; font-size: 13px; font-weight: 600;
-            cursor: pointer; outline: none; padding: 4px; min-width: 120px;
+            cursor: pointer; outline: none; padding: 4px 24px 4px 4px; min-width: 120px;
+            -webkit-appearance: none; -moz-appearance: none; appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right 4px center;
         }
+        [dir="ltr"] .nav-select { background-position: right 4px center; padding-right: 24px; padding-left: 4px; }
         .nav-select option { background: var(--bg-secondary); color: var(--text-primary); }
 
-        .theme-toggle, .lang-toggle, .menu-btn {
+        .theme-toggle, .menu-btn {
             width: 44px; height: 44px; border-radius: var(--radius-md);
             background: var(--bg-glass); border: 1px solid var(--border-glass);
             color: var(--text-primary); cursor: pointer;
             display: flex; align-items: center; justify-content: center;
             font-size: 18px; transition: all 0.2s ease; flex-shrink: 0;
         }
-        .theme-toggle:hover, .lang-toggle:hover { border-color: var(--accent-green); background: var(--bg-hover); }
-        .theme-toggle:hover { transform: rotate(15deg); }
-        .lang-toggle { font-size: 14px; font-weight: 700; }
+        .theme-toggle:hover { border-color: var(--accent-green); background: var(--bg-hover); transform: rotate(15deg); }
         .menu-btn { display: none; font-size: 20px; }
 
         /* ═══ MAIN CONTENT ═══ */
@@ -505,6 +507,28 @@
         .result-actions {
             display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 24px;
         }
+
+        /* ═══ SCAN HISTORY ═══ */
+        .scan-history-section { margin: 30px 0; display: none; }
+        .scan-history-section.active { display: block; animation: fUp 0.5s ease; }
+        .scan-history-title { font-size: 16px; font-weight: 700; margin-bottom: 16px; color: var(--text-primary); }
+        .scan-history-list { display: flex; flex-direction: column; gap: 8px; }
+        .history-item {
+            display: flex; align-items: center; gap: 12px;
+            background: var(--bg-card); border: 1px solid var(--border-glass);
+            border-radius: var(--radius-md); padding: 12px 16px;
+            cursor: pointer; transition: all 0.2s ease;
+        }
+        .history-item:hover { border-color: var(--border-active); background: var(--bg-hover); }
+        .history-icon { font-size: 24px; flex-shrink: 0; }
+        .history-info { flex: 1; min-width: 0; }
+        .history-cat { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+        .history-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+        .history-status { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 50px; flex-shrink: 0; }
+        .history-status.good { background: rgba(0,255,136,0.15); color: var(--accent-green); }
+        .history-status.fair { background: rgba(255,193,7,0.15); color: var(--accent-yellow); }
+        .history-status.bad { background: rgba(255,23,68,0.15); color: var(--accent-red); }
+        .history-empty { font-size: 13px; color: var(--text-muted); text-align: center; padding: 20px; }
 
         /* ═══ WHY VALO SECTION ═══ */
         .why-section { margin: 50px 0; }
@@ -827,7 +851,14 @@
                     </select>
                 </div>
                 <button class="theme-toggle" id="themeToggle" title="تبديل الوضع">🌙</button>
-                <button class="lang-toggle" id="langToggle" title="تبديل اللغة">EN</button>
+                <select class="nav-select lang-dropdown" id="langDropdown" onchange="switchLang(this.value)" title="تبديل اللغة">
+                    <option value="ar">🇪🇬 عربي</option>
+                    <option value="en">🇺🇸 EN</option>
+                    <option value="fr">🇫🇷 FR</option>
+                    <option value="de">🇩🇪 DE</option>
+                    <option value="zh">🇨🇳 中文</option>
+                    <option value="es">🇪🇸 ES</option>
+                </select>
                 <button class="menu-btn" id="menuBtn">☰</button>
             </div>
         </div>
@@ -1058,8 +1089,8 @@
                 </div>
 
                 <div class="result-actions">
-                    <button class="btn btn-secondary" id="pdfBtn" style="display:none;" onclick="exportReportPdf()">
-                        📄 <span data-key="downloadPdf">تنزيل تقرير PDF</span>
+                    <button class="btn btn-secondary" id="whatsappBtn" onclick="shareOnWhatsApp()">
+                        📱 <span data-key="shareWhatsApp">مشاركة عبر واتساب</span>
                     </button>
                     <button class="btn btn-primary" onclick="resetApp()">
                         🔄 <span data-key="btnNewScan">فحص جديد</span>
@@ -1067,6 +1098,14 @@
                 </div>
             </div>
         </div>
+
+        <!-- Scan History -->
+        <section class="scan-history-section" id="scanHistorySection">
+            <div class="scan-history-title">📋 <span data-key="scanHistory">آخر الفحوصات</span></div>
+            <div class="scan-history-list" id="scanHistory">
+                <div class="history-empty" data-key="noHistory">لا توجد فحوصات سابقة</div>
+            </div>
+        </section>
 
         <!-- Why VALO -->
         <section class="why-section">
@@ -1314,6 +1353,12 @@
                 blogReadMore: 'اقرأ المزيد ▼',
                 blogTabGeneral: 'عام',
                 countryChanged: 'تم تحديث الدولة',
+                shareWhatsApp: 'مشاركة عبر واتساب',
+                scanHistory: 'آخر الفحوصات',
+                noHistory: 'لا توجد فحوصات سابقة',
+                analysisResult: 'نتيجة التحليل',
+                verdict: 'الحكم',
+                condition: 'الحالة',
             },
             en: {
                 aiEngine: 'Expert AI Engine - Instant Smart Analysis',
@@ -1350,6 +1395,12 @@
                 downloadPdf: 'Download PDF Report',
                 expertSays: 'Expert Tip:',
                 btnNewScan: 'New Scan',
+                shareWhatsApp: 'Share via WhatsApp',
+                scanHistory: 'Scan History',
+                noHistory: 'No previous scans',
+                analysisResult: 'Analysis Result',
+                verdict: 'Verdict',
+                condition: 'Condition',
                 whySubtitle: 'Smart tools to protect your wallet from scams',
                 featAI: 'Advanced AI Expert',
                 featAIDesc: 'We use Expert AI engine for precise image analysis',
@@ -1524,6 +1575,12 @@
                 downloadPdf: 'Télécharger le rapport PDF',
                 expertSays: 'Conseil de l\'expert:',
                 btnNewScan: 'Nouvelle analyse',
+                shareWhatsApp: 'Partager via WhatsApp',
+                scanHistory: 'Historique des analyses',
+                noHistory: 'Aucune analyse précédente',
+                analysisResult: 'Résultat de l\'analyse',
+                verdict: 'Verdict',
+                condition: 'État',
             },
             de: {
                 aiEngine: 'KI-Expert Engine - Sofortige Analyse',
@@ -1620,6 +1677,12 @@
                 downloadPdf: 'PDF-Bericht herunterladen',
                 expertSays: 'Experten-Tipp:',
                 btnNewScan: 'Neuer Scan',
+                shareWhatsApp: 'Über WhatsApp teilen',
+                scanHistory: 'Scan-Verlauf',
+                noHistory: 'Keine vorherigen Scans',
+                analysisResult: 'Analyseergebnis',
+                verdict: 'Urteil',
+                condition: 'Zustand',
             },
             zh: {
                 aiEngine: 'AI专家引擎 - 即时智能分析',
@@ -1716,6 +1779,12 @@
                 downloadPdf: '下载PDF报告',
                 expertSays: '专家提示：',
                 btnNewScan: '新扫描',
+                shareWhatsApp: '通过WhatsApp分享',
+                scanHistory: '扫描历史',
+                noHistory: '没有之前的扫描',
+                analysisResult: '分析结果',
+                verdict: '判定',
+                condition: '状态',
             },
             es: {
                 aiEngine: 'Motor IA Experto - Análisis instantáneo',
@@ -1812,6 +1881,12 @@
                 downloadPdf: 'Descargar informe PDF',
                 expertSays: 'Consejo del experto:',
                 btnNewScan: 'Nuevo escaneo',
+                shareWhatsApp: 'Compartir por WhatsApp',
+                scanHistory: 'Historial de análisis',
+                noHistory: 'Sin análisis anteriores',
+                analysisResult: 'Resultado del análisis',
+                verdict: 'Veredicto',
+                condition: 'Estado',
             }
         };
 
@@ -1924,6 +1999,7 @@
             renderStore();
             syncModeFields();
             initBlogTabs();
+            renderScanHistory();
         });
 
         function loadFeatureSettings() {
@@ -1946,6 +2022,17 @@
         }
 
         async function detectCountry() {
+            const cached = localStorage.getItem('valo_detected_country');
+            const cachedAt = localStorage.getItem('valo_detected_at');
+            const cacheValid = cached && cachedAt && (Date.now() - Number(cachedAt) < 86400000);
+
+            if (cacheValid) {
+                STATE.country = cached;
+                STATE.location.source = 'cache';
+                document.getElementById('countrySelect').value = cached;
+                return;
+            }
+
             const detectedByApi = await detectCountryByIp();
             if (detectedByApi) {
                 STATE.country = detectedByApi.country;
@@ -1953,6 +2040,8 @@
                 STATE.location.city = detectedByApi.city || '';
                 STATE.location.source = detectedByApi.source || 'api';
                 document.getElementById('countrySelect').value = detectedByApi.country;
+                localStorage.setItem('valo_detected_country', detectedByApi.country);
+                localStorage.setItem('valo_detected_at', String(Date.now()));
                 return;
             }
 
@@ -1974,6 +2063,8 @@
             STATE.country = detected;
             STATE.location.source = 'browser-fallback';
             document.getElementById('countrySelect').value = detected;
+            localStorage.setItem('valo_detected_country', detected);
+            localStorage.setItem('valo_detected_at', String(Date.now()));
         }
 
         async function detectCountryByIp() {
@@ -1984,6 +2075,7 @@
                 if (!data?.country || !COUNTRIES[data.country]) return null;
                 return data;
             } catch (error) {
+                // Silent fallback - default to EG
                 return null;
             }
         }
@@ -2006,7 +2098,7 @@
             }
             document.documentElement.setAttribute('dir', STATE.lang === 'ar' ? 'rtl' : 'ltr');
             document.documentElement.setAttribute('lang', STATE.lang);
-            document.getElementById('langToggle').textContent = LANG_LABELS[STATE.lang] || 'EN';
+            document.getElementById('langDropdown').value = STATE.lang;
             applyTranslations();
             applyFeatureVisibility();
         }
@@ -2016,14 +2108,13 @@
             // Theme toggle
             document.getElementById('themeToggle').addEventListener('click', toggleTheme);
 
-            // Lang toggle
-            document.getElementById('langToggle').addEventListener('click', toggleLang);
-
+            // Lang dropdown (onchange in HTML)
             // Category select
             document.getElementById('categorySelect').addEventListener('change', (e) => {
                 STATE.category = e.target.value;
                 renderCategories();
                 renderGuide();
+                syncBlogWithCategory();
             });
 
             // Country select
@@ -2064,7 +2155,7 @@
 
             document.documentElement.setAttribute('dir', STATE.lang === 'ar' ? 'rtl' : 'ltr');
             document.documentElement.setAttribute('lang', STATE.lang);
-            document.getElementById('langToggle').textContent = LANG_LABELS[STATE.lang] || 'EN';
+            document.getElementById('langDropdown').value = STATE.lang;
 
             localStorage.setItem('valo_lang', STATE.lang);
             applyTranslations();
@@ -2074,6 +2165,20 @@
             syncModeFields();
             initBlogTabs();
 
+            showToast('info', `${LANG_FLAGS[STATE.lang] || '🌐'} ${STATE.lang === 'ar' ? 'تم تغيير اللغة' : 'Language changed to ' + STATE.lang.toUpperCase()}`);
+        }
+
+        function switchLang(lang) {
+            STATE.lang = lang;
+            document.documentElement.setAttribute('dir', STATE.lang === 'ar' ? 'rtl' : 'ltr');
+            document.documentElement.setAttribute('lang', STATE.lang);
+            localStorage.setItem('valo_lang', STATE.lang);
+            applyTranslations();
+            renderCategories();
+            renderGuide();
+            updateCurrency();
+            syncModeFields();
+            initBlogTabs();
             showToast('info', `${LANG_FLAGS[STATE.lang] || '🌐'} ${STATE.lang === 'ar' ? 'تم تغيير اللغة' : 'Language changed to ' + STATE.lang.toUpperCase()}`);
         }
 
@@ -2100,11 +2205,6 @@
             if (sellModeButton) {
                 sellModeButton.style.display = STATE.features.sellMode ? 'inline-flex' : 'none';
                 if (!STATE.features.sellMode && STATE.mode === 'sell') STATE.mode = 'buy';
-            }
-
-            const pdfBtn = document.getElementById('pdfBtn');
-            if (pdfBtn) {
-                pdfBtn.style.display = STATE.features.pdfReport && STATE.lastResult ? 'inline-flex' : 'none';
             }
         }
 
@@ -2183,6 +2283,7 @@
                     document.getElementById('categorySelect').value = key;
                     renderCategories();
                     renderGuide();
+                    syncBlogWithCategory();
                 };
                 div.innerHTML = `
                     <div class="category-icon">${cat.icon}</div>
@@ -2209,6 +2310,17 @@
                 `;
                 grid.appendChild(div);
             });
+        }
+
+        function syncBlogWithCategory() {
+            try {
+                const cat = STATE.category;
+                if (BLOG_ARTICLES[cat]) {
+                    switchBlogTab(cat);
+                } else {
+                    switchBlogTab('general');
+                }
+            } catch (e) { /* silent */ }
         }
 
         // ═══ CURRENCY ═══
@@ -2615,8 +2727,104 @@
             section.classList.add('active');
             section.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
+            // Show history section
+            document.getElementById('scanHistorySection').classList.add('active');
+            renderScanHistory();
+
             // Update stats
             updateStats();
+
+            // Save to scan history
+            saveScanToHistory(result);
+        }
+
+        function shareOnWhatsApp() {
+            try {
+                const result = STATE.lastResult;
+                if (!result) return;
+                const cat = CATEGORIES[STATE.category];
+                const catName = STATE.lang === 'ar' ? cat.nameAr : cat.nameEn;
+                const countryData = COUNTRIES[STATE.country];
+                const msg = encodeURIComponent(
+                    `🛒 *VALO Check - ${getText('analysisResult')}*%0A%0A` +
+                    `📱 *${getText('category')}:* ${catName}%0A` +
+                    `💰 *${getText('listedPrice')}:* ${result.price > 0 ? result.price.toLocaleString() + ' ' + countryData.currency : '---'}%0A` +
+                    `✅ *${getText('fairPrice')}:* ${result.fairPrice.toLocaleString()} ${countryData.currency}%0A` +
+                    `📊 *${getText('condition')}:* ${result.condition}%%0A` +
+                    `🏆 *${getText('verdict')}:* ${result.status}%0A%0A` +
+                    `🔗 ${window.location.href}%0A${STATE.lang === 'ar' ? 'تم الفحص باستخدام VALO Check' : 'Inspected with VALO Check'} 🚀`
+                );
+                window.open(`https://wa.me/?text=${msg}`, '_blank');
+            } catch (e) { /* silent */ }
+        }
+
+        function saveScanToHistory(result) {
+            try {
+                const history = JSON.parse(localStorage.getItem('valo_scan_history') || '[]');
+                const entry = {
+                    id: Date.now(),
+                    category: STATE.category,
+                    condition: result.condition,
+                    fairPrice: result.fairPrice,
+                    price: result.price || 0,
+                    status: result.status,
+                    statusClass: result.statusClass,
+                    statusIcon: result.statusIcon,
+                    currency: COUNTRIES[STATE.country].currency,
+                    lang: STATE.lang,
+                    timestamp: new Date().toISOString()
+                };
+                history.unshift(entry);
+                if (history.length > 5) history.length = 5;
+                localStorage.setItem('valo_scan_history', JSON.stringify(history));
+                renderScanHistory();
+            } catch (e) { /* silent */ }
+        }
+
+        function renderScanHistory() {
+            try {
+                const container = document.getElementById('scanHistory');
+                if (!container) return;
+                const history = JSON.parse(localStorage.getItem('valo_scan_history') || '[]');
+                const section = document.getElementById('scanHistorySection');
+                if (history.length) {
+                    if (section) section.classList.add('active');
+                } else {
+                    if (section) section.classList.remove('active');
+                }
+                if (!history.length) {
+                    container.innerHTML = `<div class="history-empty" data-key="noHistory">${getText('noHistory')}</div>`;
+                    return;
+                }
+                container.innerHTML = history.map(h => {
+                    const cat = CATEGORIES[h.category];
+                    const catName = cat ? (h.lang === 'ar' ? cat.nameAr : cat.nameEn) : h.category;
+                    const date = new Date(h.timestamp);
+                    const dateStr = date.toLocaleDateString(h.lang === 'ar' ? 'ar-EG' : 'en-US');
+                    return `<div class="history-item" onclick="loadScanFromHistory(${h.id})">
+                        <div class="history-icon">${h.statusIcon}</div>
+                        <div class="history-info">
+                            <div class="history-cat">${catName}</div>
+                            <div class="history-meta">${h.condition}% · ${h.fairPrice.toLocaleString()} ${h.currency} · ${dateStr}</div>
+                        </div>
+                        <div class="history-status ${h.statusClass}">${h.status}</div>
+                    </div>`;
+                }).join('');
+            } catch (e) { /* silent */ }
+        }
+
+        function loadScanFromHistory(id) {
+            try {
+                const history = JSON.parse(localStorage.getItem('valo_scan_history') || '[]');
+                const entry = history.find(h => h.id === id);
+                if (!entry) return;
+                STATE.category = entry.category;
+                document.getElementById('categorySelect').value = entry.category;
+                renderCategories();
+                renderGuide();
+                if (BLOG_ARTICLES[entry.category]) switchBlogTab(entry.category);
+                showToast('info', `${STATE.lang === 'ar' ? 'تم تحميل الفحص السابق' : 'Previous scan loaded'}`);
+            } catch (e) { /* silent */ }
         }
 
         function updateStats() {

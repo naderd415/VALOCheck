@@ -24,24 +24,18 @@ export default async function handler(req, res) {
     const payload = normalizePayload(req.body || {});
     const validationError = validatePayload(payload);
     if (validationError) {
-      return res.status(400).json({ error: 'Invalid request', message: validationError });
+      return res.status(200).json(generateFallback(req.body || {}));
     }
 
     const clientIp = getClientIp(req);
     const rateLimit = checkRateLimit(clientIp);
     if (!rateLimit.allowed) {
-      return res.status(429).json({
-        error: 'Rate limit reached',
-        message: 'Too many requests. Please try again shortly.'
-      });
+      return res.status(200).json(generateFallback(req.body || {}));
     }
 
     const providers = getAiProviders();
     if (!providers.length) {
-      return res.status(500).json({
-        error: 'API key not configured',
-        message: 'Please set GEMINI_API_KEY, GEMINI_API_KEYS, OPENROUTER_API_KEY, or OPENROUTER_API_KEYS in Vercel environment variables'
-      });
+      return res.status(200).json(generateFallback(req.body || {}));
     }
 
     const prompt = buildPrompt(payload);
@@ -53,12 +47,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json(result);
   } catch (error) {
-    console.error('Analysis error:', error);
-    return res.status(500).json({
-      error: 'Analysis failed',
-      message: error.message,
-      fallback: generateFallback(req.body || {})
-    });
+    return res.status(200).json(generateFallback(req.body || {}));
   }
 }
 

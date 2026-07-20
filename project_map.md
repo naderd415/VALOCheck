@@ -1,7 +1,7 @@
 # VALO Check - Project Map (Memory External)
 
 > Last Updated: 2026-07-20
-> Status: ✅ ALL MILESTONES COMPLETE — Production Ready (Global Platform)
+> Status: ✅ PHASE 3 + PHASE 4 COMPLETE — Full Audit & Surgical Fixes Applied
 
 ---
 
@@ -15,7 +15,7 @@
 | AI Tier 2 | Google Gemini API | `gemini-1.5-flash` | Fallback model |
 | AI Tier 3 | OpenRouter API | `google/gemini-2.5-flash` | Final fallback |
 | Hosting | Vercel | Latest | Free tier |
-| Location API | ipwho.is | Free | GeoIP fallback |
+| Location API | ipwho.is + ipapi.co (fallback) | Free | GeoIP fallback |
 | Image Compression | HTML5 Canvas | Client-side | <300KB before upload |
 | Fonts | Google Fonts (Cairo, Orbitron, Inter) | Latest | Arabic + Latin |
 
@@ -205,6 +205,16 @@ valo-check/
 - **T7c**: Full I18N — fr/de/zh/es now have complete translations (~100 keys each)
 - **T8**: Admin panel routing — `/?` regex in vercel.json, "other" category added to admin panel
 
+### Phase 4: Full Audit & Surgical Fixes ✅
+- **T1**: Backend fallback hardened — all error paths return `200` with `generateFallback()` JSON instead of 5xx errors; validation errors, rate limits, and missing keys all return structured fallback
+- **T2**: Geo-IP with localStorage caching — `valo_detected_country` + `valo_detected_at` with 24h TTL; auto-selects country dropdown; fallback to EG
+- **T3**: Admin password changed to `01024926212` (SHA-256: `adad355c193488c6b622abf7cb1a639a65b00de91901e7232f63bdd218a8a9fe`); `OLD_HASHES` array auto-resets stored hash
+- **T4**: PDF button removed from user results section; admin-only PDF export form added to admin panel after system logs
+- **T5**: Lang toggle replaced with `<select id="langDropdown">` dropdown (6 languages with flags); `switchLang()` handler; CSS dropdown arrows; no more `#langToggle` or `.lang-toggle` classes
+- **T6**: Dynamic blog category sync — `syncBlogWithCategory()` called on category select change & card click; auto-switches blog tab to match selected product category
+- **T7**: WhatsApp share button in results section (`shareOnWhatsApp()`); scan history persisted in localStorage (`saveScanToHistory()` after each scan, max 5 entries); `renderScanHistory()` on init + on new scan; `loadScanFromHistory()` restores previous category; 7 new I18N keys per language (shareWhatsApp, scanHistory, noHistory, analysisResult, verdict, condition)
+- **T8**: Dead code removed (`pdfBtn` references, `langToggle` listener); `.lang-toggle` CSS removed; `applyFeatureVisibility()` cleaned up; responsive breakpoints verified at 480/768/1024px
+
 ---
 
 ## [ORPHANS & PENDING]
@@ -216,6 +226,7 @@ valo-check/
 | 1 | Rate limiting uses in-memory Map | LOW | Resets on cold start — Vercel limitation |
 | 2 | Store data in localStorage | LOW | Admin-only, not database-backed |
 | 3 | No unit tests | LOW | Vanilla JS project — manual testing preferred |
+| 4 | Scan history in localStorage only | LOW | Max 5 entries, survives page reload |
 
 ### Future Enhancements (Out of Scope)
 
@@ -225,6 +236,7 @@ valo-check/
 | 2 | User authentication (non-admin) | Not in scope |
 | 3 | PWA support | Not in scope |
 | 4 | CI/CD pipeline | Not in scope |
+| 5 | Server-side PDF generation | Not in scope |
 
 ---
 

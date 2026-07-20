@@ -317,6 +317,36 @@
             <button class="btn btn-red btn-sm" onclick="clearLogs()" style="margin-top:12px;">🗑️ مسح السجل</button>
         </div>
 
+        <!-- PDF Export (Admin Only) -->
+        <div class="section-title">📄 تصدير التقارير</div>
+        <div class="card">
+            <h2>📋 تصدير تقرير فحص (PDF)</h2>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">أدخل بيانات الفحص لتصدير تقرير PDF</p>
+            <div class="grid-2">
+                <div class="form-group">
+                    <label>المنتج</label>
+                    <input type="text" id="pdfProductName" placeholder="مثال: iPhone 13">
+                </div>
+                <div class="form-group">
+                    <label>السعر المذكور</label>
+                    <input type="number" id="pdfPrice" placeholder="مثال: 12000">
+                </div>
+                <div class="form-group">
+                    <label>الحالة (%)</label>
+                    <input type="number" id="pdfCondition" placeholder="مثال: 85" min="0" max="100">
+                </div>
+                <div class="form-group">
+                    <label>السعر العادل</label>
+                    <input type="number" id="pdfFairPrice" placeholder="مثال: 10000">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>تفاصيل التحليل</label>
+                <textarea id="pdfDetails" placeholder="أدخل تفاصيل التحليل..." style="min-height:60px;"></textarea>
+            </div>
+            <button class="btn btn-green" onclick="exportAdminPdf()">📄 تصدير PDF</button>
+        </div>
+
         <!-- Export/Import -->
         <div class="section-title">💾 نسخ احتياطي واستعادة</div>
         <div class="grid-2">
@@ -352,7 +382,7 @@
             <div class="card">
                 <h2>ℹ️ معلومات الأمان</h2>
                 <p style="font-size:12px;color:var(--muted);line-height:1.8;">
-                    • كلمة المرور الافتراضية: <strong style="color:var(--green);">valo2026</strong><br>
+                    • كلمة المرور الافتراضية: <strong style="color:var(--green);">01024926212</strong><br>
                     • الجلسة تنتهي عند إغلاق المتصفح<br>
                     • يُنصح بتغيير كلمة المرور فوراً<br>
                     • كلمة المرور محفوظة كـ SHA-256 hash
@@ -363,7 +393,8 @@
 
     <script>
         // ═══ AUTH ═══
-        const DEFAULT_HASH = '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8';
+        const DEFAULT_HASH = 'adad355c193488c6b622abf7cb1a639a65b00de91901e7232f63bdd218a8a9fe';
+        const OLD_HASHES = ['5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8'];
 
         async function sha256(message) {
             const msgBuffer = new TextEncoder().encode(message);
@@ -374,7 +405,7 @@
 
         async function checkAuth() {
             const stored = localStorage.getItem('valo_admin_hash');
-            if (!stored) {
+            if (!stored || OLD_HASHES.includes(stored)) {
                 localStorage.setItem('valo_admin_hash', DEFAULT_HASH);
             }
             const session = sessionStorage.getItem('valo_admin_auth');
@@ -644,6 +675,42 @@
 
         function clearLogs() {
             document.getElementById('systemLogs').innerHTML = '<div class="log-entry">[System] Logs cleared</div>';
+        }
+
+        function exportAdminPdf() {
+            const product = document.getElementById('pdfProductName').value.trim();
+            const price = document.getElementById('pdfPrice').value.trim();
+            const condition = document.getElementById('pdfCondition').value.trim();
+            const fairPrice = document.getElementById('pdfFairPrice').value.trim();
+            const details = document.getElementById('pdfDetails').value.trim();
+            if (!product) { alert('أدخل اسم المنتج'); return; }
+
+            const win = window.open('', '_blank');
+            win.document.write(`
+                <html dir="rtl"><head><meta charset="UTF-8"><title>VALO Check - ${product}</title>
+                <style>
+                    body { font-family: 'Cairo', sans-serif; padding: 40px; color: #222; direction: rtl; }
+                    h1 { font-size: 24px; border-bottom: 2px solid #00ff88; padding-bottom: 8px; }
+                    .info { margin: 16px 0; }
+                    .info p { margin: 6px 0; font-size: 14px; }
+                    .label { font-weight: 700; color: #555; }
+                    .value { color: #000; }
+                    .footer { margin-top: 40px; font-size: 11px; color: #999; border-top: 1px solid #ddd; padding-top: 12px; }
+                </style></head><body>
+                <h1>VALO Check — تقرير فحص</h1>
+                <div class="info">
+                    <p><span class="label">المنتج:</span> <span class="value">${product}</span></p>
+                    ${price ? `<p><span class="label">السعر المذكور:</span> <span class="value">${price}</span></p>` : ''}
+                    ${condition ? `<p><span class="label">الحالة:</span> <span class="value">${condition}%</span></p>` : ''}
+                    ${fairPrice ? `<p><span class="label">السعر العادل:</span> <span class="value">${fairPrice}</span></p>` : ''}
+                    ${details ? `<p><span class="label">تفاصيل التحليل:</span></p><p>${details.replace(/\n/g, '<br>')}</p>` : ''}
+                </div>
+                <div class="footer">تم إنشاء هذا التقرير بواسطة VALO Check Admin — ${new Date().toLocaleDateString('ar-EG')}</div>
+                <script>window.print();<' + '/script>
+                </body></html>
+            `);
+            win.document.close();
+            addLog('PDF exported: ' + product);
         }
 
         // ═══ EXPORT/IMPORT ═══
