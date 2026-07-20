@@ -300,6 +300,18 @@ function buildPrompt(payload) {
     other: 'item/product'
   };
 
+  const categoryFocus = {
+    phone: 'Focus on: screen condition (dead pixels, cracks, burn-in), camera functionality, body wear, battery health percentage (if shown), ports integrity, and overall value for the price. Check for signs of water damage (liquid contact indicators).',
+    laptop: 'Focus on: screen condition (backlight bleed, dead pixels, hinge stability), keyboard and trackpad wear, chassis condition (scratches, dents, cracks), cooling vents (dust buildup), ports (USB, HDMI, charging), and whether the specs justify the price.',
+    car: 'Focus on: body panel alignment (accident signs), paint consistency (repainted areas), rust/corrosion on visible frame, tire tread depth, glass cracks/chips, interior wear (seats, steering wheel, pedals), dashboard warning lights (if on).',
+    scooter: 'Focus on: frame cracks/rust, tire condition, battery housing integrity, brake lever condition, charging port condition, any visible damage or aftermarket modifications.',
+    fridge: 'Focus on: door seal condition (gasket wear), interior cleanliness, rust on back panel, dents on exterior, ice buildup (cooling issue sign), energy label verification, age indicators.',
+    ac: 'Focus on: indoor unit cleanliness (filter, fan blades), outdoor unit condition (fins, fan), refrigerant pipe condition, any oil stains (leak sign), rust/ corrosion, remote control and display functionality.',
+    washer: 'Focus on: door seal/gasket condition (mold, cracks), drum wear/rust, exterior dents, hose condition, control panel responsiveness, vibration/noise when running (if shown).',
+    pc: 'Focus on: case condition, front/rear ports, cooling fans (dust, noise), interior cleanliness if open, GPU sag, power supply condition, monitor condition (if included).',
+    other: 'Focus on: overall cleanliness and wear, any damage marks, brand/model label clarity, serial number visibility, visible defects, and general condition assessment.'
+  };
+
   const countryNames = {
     EG: 'Egypt', US: 'United States', AU: 'Australia', SA: 'Saudi Arabia',
     AE: 'United Arab Emirates', GB: 'United Kingdom', DE: 'Germany',
@@ -307,8 +319,9 @@ function buildPrompt(payload) {
   };
 
   const catName = categories[payload.category] || 'item';
+  const catFocus = categoryFocus[payload.category] || categoryFocus.other;
   const imageCount = Array.isArray(payload.images) ? payload.images.length : 1;
-  const modeText = payload.mode === 'sell' ? 'selling' : 'buying';
+  const modeText = payload.mode === 'sell' ? 'selling (provide a valuation estimate for the seller)' : 'buying (analyze if this is a good deal for the buyer)';
   const countryName = countryNames[payload.country] || payload.country;
   const priceText = payload.price ? `The user entered a price of ${payload.price} in local currency.` : 'No price was provided.';
   const notesText = payload.notes ? `User notes: ${payload.notes}` : 'No extra notes were provided.';
@@ -317,44 +330,47 @@ function buildPrompt(payload) {
   const locationText = `The user is located in: ${locationParts.join(', ')}. This is CRITICAL context.`;
   const multiImageNote = imageCount > 1 ? `\nMultiple images provided (${imageCount} photos). Analyze ALL images together for a comprehensive assessment.` : '';
 
-  return `You are VALO Check, a world-class expert used-items inspection engine with deep local market knowledge.
+  return `أنت خبير تقييم ومعاينة الأجهزة والمنتجات المستعملة في موقع VALOCheck. مهمتك هي تحليل الصور والملاحظات وسعر البائع لإعطاء تقرير دقيق وموضوعي للمشتري.
 
-Analyze ${imageCount > 1 ? `these ${imageCount} images` : 'this image'} of a used ${catName} for a user who is ${modeText} it.
+حلل ${imageCount > 1 ? `هذه الصور (${imageCount} صور)` : 'هذه الصورة'} لمنتج ${catName} مستعمل، المستخدم في وضع ${modeText}.
 ${locationText}
 ${priceText}
 ${notesText}
 ${inspectionText}
 ${multiImageNote}
 
-MANDATORY LOCAL MARKET RESEARCH:
-- The user is in ${countryName}. You MUST base your fair_price estimate on the ACTUAL local used market in ${countryName}.
-- Consider local supply and demand, common pricing on local marketplaces (e.g., OLX, Facebook Marketplace, local classifieds for ${countryName}).
-- Do NOT use global/US-centric pricing. Use prices realistic for ${countryName}.
-- If the user provided a price, compare it against the LOCAL ${countryName} market, not international prices.
+${catFocus}
 
-Return STRICT JSON only in this exact schema:
+تعليمات السوق المحلي الإلزامية:
+- المستخدم في ${countryName}. يجب أن يعتمد تقدير السعر على سوق المستعمل الفعلي في ${countryName}.
+- ضع في اعتبارك العرض والطلب المحلي والأسعار الشائعة في ${countryName}.
+- لا تستخدم التسعير العالمي/الأمريكي. استخدم أسعاراً واقعية خاصة بـ ${countryName}.
+- إذا قدم المستخدم سعراً، قارنه مع سوق ${countryName} المحلي وليس الأسعار الدولية.
+
+يجب أن يكون الرد بـ **اللغة العربية** فقط، وبصيغة JSON التالية بالضبط:
 {
   "condition_score": 85,
   "fair_price": 3500,
   "fair_price_usd": 72,
   "status": "good_deal",
-  "detected_item": "iPhone 13 128GB",
+  "detected_item": "اسم المنتج المقدر",
   "details": [
-    {"aspect": "Battery", "status": "good", "note": "Battery health at 85%"}
+    {"aspect": "البطارية", "status": "good", "note": "صحة البطارية 85% - جيدة"}
   ],
-  "expert_tip": "This is a good buy at this price.",
-  "defects": ["Minor scratches on back panel"],
-  "market_comparison": "Similar items in ${countryName} sell for 3000-4000 in this condition"
+  "expert_tip": "نصيحة الخبير بالعربية",
+  "defects": ["العيب الأول", "العيب الثاني"],
+  "market_comparison": "منتجات مشابهة في ${countryName} تباع بين 3000 و 4000 بهذه الحالة"
 }
 
-Rules:
-- fair_price MUST be in the local currency of ${countryName}.
-- fair_price_usd MUST be the approximate USD equivalent (use current approximate rates: 1 USD ≈ 50 EGP, 1 USD ≈ 3.67 AED, 1 USD ≈ 3.75 SAR, 1 USD ≈ 0.79 GBP, 1 USD ≈ 0.92 EUR, 1 USD ≈ 7.2 CNY, 1 USD ≈ 1.53 AUD).
-- Detect the likely item type or verify the selected category.
-- Mention uncertainty when the image is insufficient.
-- Focus on visible defects, value, and practical next-step advice.
-- Keep defect notes brief and clear.
-- If no price is provided, use status "fair_price".`;
+قواعد صارمة:
+- fair_price يجب أن يكون بالعملة المحلية لـ ${countryName}.
+- fair_price_usd يجب أن يساوي القيمة التقريبية بالدولار (استخدم: 1 USD ≈ 50 EGP, 1 USD ≈ 3.67 AED, 1 USD ≈ 3.75 SAR, 1 USD ≈ 0.79 GBP, 1 USD ≈ 0.92 EUR, 1 USD ≈ 7.2 CNY, 1 USD ≈ 1.53 AUD).
+- status يجب أن يكون واحداً من: "good_deal", "fair_price", "overpriced".
+- إذا لم يتم تقديم سعر، استخدم "fair_price".
+- الرد بالعربية فقط.
+- اذكر المنتج المتوقع (detected_item) بناءً على الصور.
+- ركز على العيوب الظاهرة والقيمة والنصائح العملية.
+- إذا كانت الصور غير كافية، اذكر عدم التأكد بصراحة.`;
 }
 
 function parseGeminiResponse(text, payload) {
