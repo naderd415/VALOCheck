@@ -1,6 +1,6 @@
 # VALO Check - Project Map (Memory External)
 
-> Last Updated: 2026-07-19
+> Last Updated: 2026-07-20
 > Status: ✅ ALL MILESTONES COMPLETE — Production Ready (Global Platform)
 
 ---
@@ -40,7 +40,7 @@
    └── "I am Selling" → hides inspection status, changes price label
    │
 4. Select Category
-   ├── Phone, Laptop, Car, Scooter, Fridge, AC, Washer, PC
+   ├── Phone, Laptop, Car, Scooter, Fridge, AC, Washer, PC, Other
    └── Updates photo guide dynamically
    │
 5. Upload Image
@@ -102,7 +102,7 @@ Frontend (index.html)
 ```
 valo-check/
 ├── frontend/
-│   ├── index.html         ← 160KB - Main SPA with all features
+│   ├── index.html         ← Main SPA with all features (~3400 lines)
 │   ├── about.html         ← About Us page
 │   ├── privacy.html       ← Privacy Policy
 │   ├── cookies.html       ← Cookie Policy
@@ -148,7 +148,7 @@ valo-check/
 
 ### M2: Dynamic UI ✅
 - Dark/Light mode toggle (localStorage persistence)
-- Category picker (8 categories with dynamic photo guides)
+- Category picker (9 categories with dynamic photo guides)
 - Client-side image compression (Canvas → <300KB)
 - Responsive design (mobile-first)
 
@@ -191,6 +191,19 @@ valo-check/
 - Rate limit configuration
 - Statistics dashboard
 - Settings export/import
+
+### Phase 3: UI/UX Enhancements ✅
+- **T1**: Language toggle fixed — LANG_LABELS map, clean cycling, button shows current language
+- **T1**: Theme FOUC fixed — blocking `<script>` in `<head>` for instant theme restore
+- **T1**: Placeholders translated for all 6 languages (buy/sell mode)
+- **T2**: "Other" (أخرى) category added — guides, assistant suggestions, mock prices, backend support
+- **T4**: cookies.html rewritten — professional/legal, no internal variable table exposed
+- **T5**: Layout restructured — Scanner section moved above Buyer Assistant for better UX flow
+- **T6**: Multi-image upload — file input `multiple`, up to 5 images, multi-preview with remove, backend accepts `images[]` array, Gemini/OpenRouter send multiple parts
+- **T7a**: Blog section tabbed — category-specific SEO articles for all 9 categories in 6 languages
+- **T7b**: Responsive CSS — enhanced breakpoints at 1024/768/480 for blog tabs, cards, store, footer, assistant
+- **T7c**: Full I18N — fr/de/zh/es now have complete translations (~100 keys each)
+- **T8**: Admin panel routing — `/?` regex in vercel.json, "other" category added to admin panel
 
 ---
 

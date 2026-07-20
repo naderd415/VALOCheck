@@ -45,7 +45,8 @@ export default async function handler(req, res) {
     }
 
     const prompt = buildPrompt(payload);
-    const data = await callAiWithFallback(providers, prompt, payload.imageMimeType, payload.image);
+    const images = payload.images.length ? payload.images : [payload.image];
+    const data = await callAiWithFallback(providers, prompt, payload.imageMimeType, images);
     const text = extractResponseText(data.provider, data.response);
     const result = parseGeminiResponse(text, payload);
     result.provider = data.provider;
@@ -62,8 +63,17 @@ export default async function handler(req, res) {
 }
 
 function normalizePayload(body) {
+  let images = [];
+  if (Array.isArray(body.images)) {
+    images = body.images.filter(img => typeof img === 'string' && img.startsWith('data:image/')).slice(0, 5);
+  }
+  if (!images.length && typeof body.image === 'string' && body.image.startsWith('data:image/')) {
+    images = [body.image];
+  }
+
   return {
-    image: typeof body.image === 'string' ? body.image : '',
+    images,
+    image: images[0] || '',
     imageMimeType: typeof body.imageMimeType === 'string' ? body.imageMimeType : 'image/jpeg',
     category: typeof body.category === 'string' ? body.category : 'phone',
     country: typeof body.country === 'string' ? body.country : 'EG',
@@ -79,24 +89,20 @@ function normalizePayload(body) {
 
 function validatePayload(payload) {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-  if (!payload.image.startsWith('data:image/')) {
-    return 'Image payload is required.';
+  if (!payload.images.length) {
+    return 'At least one image is required.';
+  }
+  for (const img of payload.images) {
+    const base64Data = img.split(',')[1] || '';
+    if (!base64Data) return 'Image data is invalid.';
+    const approxBytes = Math.ceil((base64Data.length * 3) / 4);
+    if (approxBytes > 10 * 1024 * 1024) return 'Image is too large.';
   }
   if (!allowedTypes.includes(payload.imageMimeType)) {
     return 'Unsupported image type.';
   }
   if (!Number.isFinite(payload.price) || payload.price < 0) {
     return 'Invalid price.';
-  }
-
-  const base64Data = payload.image.split(',')[1] || '';
-  if (!base64Data) {
-    return 'Image data is invalid.';
-  }
-
-  const approxBytes = Math.ceil((base64Data.length * 3) / 4);
-  if (approxBytes > 10 * 1024 * 1024) {
-    return 'Image is too large.';
   }
 
   return '';
@@ -196,23 +202,24 @@ async function callProviderWithKeyRotation(provider, prompt, mimeType, imageData
 }
 
 async function callGemini(key, model, prompt, mimeType, imageDataUrl) {
+  const images = Array.isArray(imageDataUrl) ? imageDataUrl : [imageDataUrl];
+  const parts = [{ text: prompt }];
+  for (const img of images) {
+    parts.push({
+      inline_data: {
+        mime_type: mimeType,
+        data: img.split(',')[1]
+      }
+    });
+  }
+
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: prompt },
-            {
-              inline_data: {
-                mime_type: mimeType,
-                data: imageDataUrl.split(',')[1]
-              }
-            }
-          ]
-        }],
+        contents: [{ parts }],
         generationConfig: {
           temperature: 0.2,
           maxOutputTokens: 1600,
@@ -231,6 +238,15 @@ async function callGemini(key, model, prompt, mimeType, imageDataUrl) {
 }
 
 async function callOpenRouter(key, model, prompt, mimeType, imageDataUrl) {
+  const images = Array.isArray(imageDataUrl) ? imageDataUrl : [imageDataUrl];
+  const content = [{ type: 'text', text: prompt }];
+  for (const img of images) {
+    content.push({
+      type: 'image_url',
+      image_url: { url: img }
+    });
+  }
+
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -246,15 +262,7 @@ async function callOpenRouter(key, model, prompt, mimeType, imageDataUrl) {
       messages: [
         {
           role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            {
-              type: 'image_url',
-              image_url: {
-                url: imageDataUrl
-              }
-            }
-          ]
+          content
         }
       ]
     })
@@ -299,7 +307,8 @@ function buildPrompt(payload) {
     fridge: 'refrigerator',
     ac: 'air conditioner',
     washer: 'washing machine',
-    pc: 'desktop computer'
+    pc: 'desktop computer',
+    other: 'item/product'
   };
 
   const countryNames = {
@@ -309,6 +318,7 @@ function buildPrompt(payload) {
   };
 
   const catName = categories[payload.category] || 'item';
+  const imageCount = Array.isArray(payload.images) ? payload.images.length : 1;
   const modeText = payload.mode === 'sell' ? 'selling' : 'buying';
   const countryName = countryNames[payload.country] || payload.country;
   const priceText = payload.price ? `The user entered a price of ${payload.price} in local currency.` : 'No price was provided.';
@@ -316,14 +326,16 @@ function buildPrompt(payload) {
   const inspectionText = `Inspection status declared by user: ${payload.inspectionStatus}.`;
   const locationParts = [payload.locationCity, payload.locationRegion, countryName].filter(Boolean);
   const locationText = `The user is located in: ${locationParts.join(', ')}. This is CRITICAL context.`;
+  const multiImageNote = imageCount > 1 ? `\nMultiple images provided (${imageCount} photos). Analyze ALL images together for a comprehensive assessment.` : '';
 
   return `You are VALO Check, a world-class expert used-items inspection engine with deep local market knowledge.
 
-Analyze this image of a used ${catName} for a user who is ${modeText} it.
+Analyze ${imageCount > 1 ? `these ${imageCount} images` : 'this image'} of a used ${catName} for a user who is ${modeText} it.
 ${locationText}
 ${priceText}
 ${notesText}
 ${inspectionText}
+${multiImageNote}
 
 MANDATORY LOCAL MARKET RESEARCH:
 - The user is in ${countryName}. You MUST base your fair_price estimate on the ACTUAL local used market in ${countryName}.
@@ -395,7 +407,7 @@ function generateFallback(body) {
   const { category, price = 0 } = body;
   const basePrices = {
     phone: 5000, laptop: 15000, car: 200000, scooter: 8000,
-    fridge: 12000, ac: 10000, washer: 9000, pc: 20000
+    fridge: 12000, ac: 10000, washer: 9000, pc: 20000, other: 8000
   };
   const base = basePrices[category] || 5000;
   const condition = Math.floor(Math.random() * 36) + 60;
