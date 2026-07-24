@@ -2,20 +2,26 @@
   "version": 2,
   "name": "valo-check",
   "builds": [
-    { "src": "frontend/**/*", "use": "@vercel/static" },
+    { "src": "public/**/*", "use": "@vercel/static" },
+    { "src": "*.html", "use": "@vercel/static" },
+    { "src": "*.txt", "use": "@vercel/static" },
+    { "src": "*.xml", "use": "@vercel/static" },
     { "src": "admin/**/*", "use": "@vercel/static" },
     { "src": "api/**/*.js", "use": "@vercel/node" }
   ],
   "routes": [
-    { "src": "/robots.txt", "dest": "/frontend/robots.txt" },
-    { "src": "/sitemap.xml", "dest": "/frontend/sitemap.xml" },
+    { "src": "/robots\\.txt", "dest": "/robots.txt" },
+    { "src": "/sitemap\\.xml", "dest": "/sitemap.xml" },
     { "src": "/api/(.*)", "dest": "/api/$1" },
-    { "src": "/admin", "dest": "/admin/index.html" },
-    { "src": "/admin.html", "dest": "/admin/index.html" },
-    { "src": "/about", "dest": "/frontend/about.html" },
-    { "src": "/privacy", "dest": "/frontend/privacy.html" },
-    { "src": "/cookies", "dest": "/frontend/cookies.html" },
-    { "src": "/terms", "dest": "/frontend/terms.html" },
-    { "src": "/(.*)", "dest": "/frontend/index.html" }
-  ]
+    { "src": "/admin/?", "dest": "/admin/index.html" },
+    { "src": "/admin\\.html", "dest": "/admin/index.html" },
+    { "src": "/about", "dest": "/about.html" },
+    { "src": "/privacy", "dest": "/privacy.html" },
+    { "src": "/cookies", "dest": "/cookies.html" },
+    { "src": "/terms", "dest": "/terms.html" },
+    { "src": "/(.*)", "dest": "/index.html" }
+  ],
+  "env": {
+    "GEMINI_API_KEY": "@gemini-api-key"
+  }
 }

@@ -1,289 +1,450 @@
-// VALO Check V2 - AI Analysis Engine (Dual-API: Gemini + OpenRouter)
-// Works as both Vercel Serverless Function and Express route
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 
-const rateLimitStore = new Map();
-const providerState = { gemini: 0, openrouter: 0 };
+/* ═══════════════════════════════════════════════════════
+   Utilities
+   ═══════════════════════════════════════════════════════ */
 
-function handler(req, res) {
-  if (req.method === 'OPTIONS') {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    return res.status(200).end();
-  }
-
-  if (req.method !== 'POST') return res.status(200).json(fallbackResult(req.body || {}));
-
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  handleAnalysis(req, res).catch(() => res.status(200).json(fallbackResult(req.body || {})));
+function cleanNumber(val, defaultVal = 0) {
+  if (typeof val === 'number' && !isNaN(val)) return val;
+  if (!val) return defaultVal;
+  const cleaned = String(val).replace(/[^0-9]/g, '');
+  return cleaned ? parseInt(cleaned, 10) : defaultVal;
 }
 
-async function handleAnalysis(req, res) {
-  const body = typeof req.body === 'object' ? req.body : {};
-  const payload = normalizePayload(body);
-  const validationError = validatePayload(payload);
-  if (validationError) return res.status(200).json(fallbackResult(body));
-
-  const clientIp = getClientIp(req);
-  const rateLimit = checkRateLimit(clientIp);
-  if (!rateLimit.allowed) return res.status(200).json(fallbackResult(body));
-
-  const prompt = buildPrompt(payload);
-  const images = payload.images.length ? payload.images : [payload.image];
-  const result = await callAiWithFallback(prompt, payload.imageMimeType, images);
-  return res.status(200).json(result);
-}
-
-function normalizePayload(body) {
-  let images = [];
-  if (Array.isArray(body.images)) images = body.images.filter(i => typeof i === 'string' && i.startsWith('data:')).slice(0, 5);
-  if (!images.length && typeof body.image === 'string' && body.image.startsWith('data:')) images = [body.image];
-
-  const specs = {};
-  try {
-    const raw = typeof body.specs === 'string' ? JSON.parse(body.specs) : (body.specs || {});
-    if (typeof raw === 'object' && raw !== null) {
-      ['ram', 'storage', 'cpu', 'gpu', 'year', 'mileage', 'boxStatus', 'chargerStatus', 'licenseStatus'].forEach(k => {
-        if (raw[k] !== undefined && raw[k] !== '') specs[k] = String(raw[k]);
-      });
-    }
-  } catch (e) { /* skip invalid specs */ }
-
+function buildFallbackResponse(category, country) {
+  const cat = CATEGORY_NAMES[category] || CATEGORY_NAMES.other;
+  const cur = CURRENCY_MAP[country] || CURRENCY_MAP.EG;
+  const timestamp = new Date().toISOString();
+  console.warn(`[${timestamp}] FALLBACK: returning estimated response for ${cat.en} in ${country}`);
   return {
-    images, image: images[0] || '',
-    imageMimeType: typeof body.imageMimeType === 'string' ? body.imageMimeType : 'image/jpeg',
-    category: String(body.category || 'phone'),
-    country: String(body.country || 'EG'),
-    price: Number(body.price || 0),
-    notes: String(body.notes || '').trim(),
-    mode: body.mode === 'sell' ? 'sell' : 'buy',
-    specs
+    _fallback: true,
+    _message: 'تم استخدام تقييم تقديري — تحقق يدويًا قبل اتخاذ قرار الشراء/البيع.',
+    device_title: `${cat.en} (${cat.ar})`,
+    overall_condition_score: 70,
+    market_min_price: 0,
+    fair_price: 0,
+    market_max_price: 0,
+    currency: cur.symbol,
+    defects_analysis: [],
+    total_estimated_repair_cost: 0,
+    total_recommended_deduction: 0,
+    fair_price_after_deductions: 0,
+    checked_visually: [],
+    unchecked_requires_manual: ['يحتاج فحص يدوي شامل — التحليل التلقائي غير متاح حاليًا'],
+    pros: ['—'],
+    cons: ['لم يتم التحليل بالذكاء الاصطناعي — يدوياً فقط'],
+    verdict: '⚠️ فحص يدوي مطلوب — لا يمكن الاعتماد على التحليل التلقائي الآن',
+    actionable_advice: 'أعد المحاولة بعد قليل أو قم بفحص يدوي للجهاز. التحليل الذكي غير متاح حاليًا.'
   };
 }
 
-function validatePayload(payload) {
-  if (!payload.images.length) return 'No image provided.';
-  for (const img of payload.images) {
-    const base64 = img.split(',')[1] || '';
-    if (!base64) return 'Invalid image data.';
-    const bytes = Math.ceil((base64.length * 3) / 4);
-    if (bytes > 10 * 1024 * 1024) return 'Image too large.';
+/* ═══════════════════════════════════════════════════════
+   Multi-Key Rotation
+   ═══════════════════════════════════════════════════════ */
+
+function getGeminiKeys() {
+  const raw = process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || '';
+  return raw.split(',').map(k => k.trim()).filter(Boolean);
+}
+
+let keyIndex = 0;
+const failedKeys = new Set();
+
+function nextKey() {
+  const keys = getGeminiKeys();
+  if (!keys.length) return null;
+  let attempts = 0;
+  while (attempts < keys.length) {
+    const key = keys[keyIndex % keys.length];
+    keyIndex++;
+    if (!failedKeys.has(key)) return key;
+    attempts++;
   }
-  return '';
+  failedKeys.clear();
+  const key = keys[keyIndex % keys.length];
+  keyIndex++;
+  return key;
 }
 
-function buildPrompt(payload) {
-  const catNames = { phone: 'موبايل/تابلت', laptop: 'لابتوب/كمبيوتر', car: 'سيارة', scooter: 'سكوتر', fridge: 'ثلاجة', ac: 'تكييف', washer: 'غسالة', pc: 'كمبيوتر مكتبي', other: 'منتج' };
-  const catName = catNames[payload.category] || 'منتج';
-  const modeText = payload.mode === 'sell' ? 'بيع' : 'شراء';
-  const priceText = payload.price ? `السعر المدخل: ${payload.price} جنيه مصري.` : 'لم يتم إدخال سعر.';
-  const notesText = payload.notes ? `ملاحظات المستخدم: ${payload.notes}` : 'لا توجد ملاحظات إضافية.';
-
-  let specsText = '';
-  const s = payload.specs;
-  if (payload.category === 'phone' || payload.category === 'laptop' || payload.category === 'pc') {
-    if (s.ram) specsText += `\n- الرام: ${s.ram}`;
-    if (s.storage) specsText += `\n- المساحة التخزينية: ${s.storage}`;
-    if (s.cpu) specsText += `\n- المعالج: ${s.cpu}`;
-    if (s.gpu) specsText += `\n- كارت الشاشة: ${s.gpu}`;
-    if (s.boxStatus) specsText += `\n- حالة العلبة: ${s.boxStatus}`;
-    if (s.chargerStatus) specsText += `\n- حالة الشاحن: ${s.chargerStatus}`;
-  } else if (payload.category === 'car' || payload.category === 'scooter') {
-    if (s.year) specsText += `\n- سنة الصنع: ${s.year}`;
-    if (s.mileage) specsText += `\n- عدد الكيلومترات: ${s.mileage}`;
-    if (s.licenseStatus) specsText += `\n- حالة الرخصة: ${s.licenseStatus}`;
-  } else {
-    if (s.year) specsText += `\n- سنة الصنع/الشراء: ${s.year}`;
-  }
-  if (specsText) specsText = `\nالمواصفات المدخلة من المستخدم:${specsText}`;
-
-  return `أنت خبير تقييم ومعاينة الأجهزة والمنتجات المستعملة متخصص في السوق المصري. محللك دقيق وموضوعي وتعتمد على خبرتك في السوق المحلي.
-
-صنف المنتج: ${catName}
-الوضع: ${modeText}
-الدولة: مصر (السوق المصري)
-${priceText}
-${notesText}${specsText}
-
-تعليمات خاصة بالسوق المصري:
-- السعر العادل (fair_price) يجب أن يكون بالجنيه المصري (EGP) بناءً على أسعار السوق المصري الفعلية.
-- قارن بالسوق المصري المستعمل (مثل OLX مصر، فيسبوك ماركت بليس، دوبيزل مصر، سوق.كوم).
-- لا تستخدم الأسعار العالمية أو الأمريكية. استخدم الأسعار المصرية المحلية فقط.
-- حلل الصور بدقة واذكر جميع العيوب الظاهرة.
-
-يجب أن يكون الرد باللغة العربية فقط، وبصيغة JSON التالية بالضبط:
-{
-  "detected_model": "اسم الموديل بالعربية",
-  "condition_score": 85,
-  "fair_price": 3500,
-  "visual_damage_notes": ["خدش في الزاوية اليمنى", "صدأ خفيف على المنفذ"],
-  "specs_summary": "مواصفات المنتج المقدرة",
-  "pros": ["المظهر العام جيد", "السعر مناسب"],
-  "cons": ["يحتاج تغيير بطارية قريباً"],
-  "verdict": "صفقة جيدة إذا تم فحص البطارية",
-  "safety_tips": ["تأكد من الأصالة عبر IMEI", "افحص الشاحن قبل الشراء"]
+function markKeyFailed(key) {
+  failedKeys.add(key);
+  const keys = getGeminiKeys();
+  if (failedKeys.size >= keys.length) failedKeys.clear();
 }
 
-قواعد صارمة:
-- fair_price بالجنيه المصري فقط
-- condition_score من 0 إلى 100
-- إذا تعذر تحليل الصورة بسبب عدم وضوحها، اذكر ذلك في verdict
-- الرد بالعربية فقط
-- اذكر المنتج المتوقع في detected_model`;
+/* ═══════════════════════════════════════════════════════
+   Error Classification
+   ═══════════════════════════════════════════════════════ */
+
+function isQuotaError(err) {
+  const msg = String(err?.message || err || '').toLowerCase();
+  const code = err?.status || err?.code || 0;
+  return code === 429 || code === 403
+    || msg.includes('quota')
+    || msg.includes('429')
+    || msg.includes('resource exhausted')
+    || msg.includes('rate limit')
+    || msg.includes('too many requests');
 }
 
-function callAiWithFallback(prompt, mimeType, images) {
-  const geminiKey = process.env.GEMINI_API_KEY || '';
-  const openRouterKey = process.env.OPENROUTER_API_KEY || '';
+function isRetryableError(err) {
+  return isQuotaError(err);
+}
 
-  if (geminiKey) {
-    return callGemini(geminiKey, prompt, mimeType, images)
-      .then(r => ({ ...r, provider: 'gemini' }))
-      .catch(() => {
-        if (openRouterKey) return callOpenRouter(openRouterKey, prompt, images).then(r => ({ ...r, provider: 'openrouter' }));
-        throw new Error('All providers failed');
+/* ═══════════════════════════════════════════════════════
+   OpenRouter Fallback (final resort)
+   ═══════════════════════════════════════════════════════ */
+
+async function callOpenRouter(base64Data, mimeType, prompt) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY not set');
+
+  const models = ['google/gemini-2.0-flash-001', 'openai/gpt-4o-mini'];
+  let lastError;
+
+  for (const model of models) {
+    try {
+      const body = {
+        model,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64Data}` } }
+            ]
+          }
+        ],
+        temperature: 0.3,
+        max_tokens: 2048
+      };
+
+      const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+          'HTTP-Referer': 'https://valo-check.vercel.app',
+          'X-Title': 'VALO Check'
+        },
+        body: JSON.stringify(body)
       });
-  }
 
-  if (openRouterKey) {
-    return callOpenRouter(openRouterKey, prompt, images).then(r => ({ ...r, provider: 'openrouter' }));
-  }
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        throw new Error(`OpenRouter ${model} ${resp.status}: ${errText.slice(0, 200)}`);
+      }
 
-  return Promise.resolve(withFallback(prompt));
+      const data = await resp.json();
+      const text = data?.choices?.[0]?.message?.content || '';
+      if (!text) throw new Error('Empty OpenRouter response');
+      console.log(`✓ OpenRouter ${model} OK`);
+      return text;
+    } catch (err) {
+      console.warn(`OpenRouter ${model} failed:`, err.message);
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('All OpenRouter models failed');
 }
 
-async function callGemini(key, prompt, mimeType, images) {
-  const parts = [{ text: prompt }];
-  for (const img of images) {
-    parts.push({ inline_data: { mime_type: mimeType, data: img.split(',')[1] } });
+/* ═══════════════════════════════════════════════════════
+   Gemini Call — Key + Model Fallback Chain
+   ═══════════════════════════════════════════════════════ */
+
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+
+async function callGemini(base64Data, mimeType, prompt) {
+  const keys = getGeminiKeys();
+  const maxKeyAttempts = Math.min(keys.length * GEMINI_MODELS.length, 12);
+  let lastError;
+
+  for (let attempt = 0; attempt < maxKeyAttempts; attempt++) {
+    const apiKey = nextKey();
+    if (!apiKey) break;
+
+    const mi = attempt % GEMINI_MODELS.length;
+    const modelName = GEMINI_MODELS[mi];
+    try {
+      const genAI = new GoogleGenerativeAI(apiKey);
+      const model = genAI.getGenerativeModel({ model: modelName });
+      const result = await model.generateContent([
+        prompt,
+        { inlineData: { data: base64Data, mimeType } }
+      ]);
+      const response = await result.response;
+      const text = response.text();
+      if (!text || !text.trim()) throw new Error('Empty response');
+      console.log(`✓ Gemini ${modelName} OK (key ...${apiKey.slice(-4)}, attempt ${attempt + 1})`);
+      return text;
+    } catch (err) {
+      console.warn(`✗ Gemini ${modelName} key ...${apiKey.slice(-4)} attempt ${attempt + 1}:`, err.message);
+      lastError = err;
+      if (isRetryableError(err)) {
+        markKeyFailed(apiKey);
+      }
+    }
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 1600, responseMimeType: 'application/json' }
-      })
+  if (process.env.OPENROUTER_API_KEY) {
+    console.log('Gemini exhausted — falling back to OpenRouter...');
+    try {
+      return await callOpenRouter(base64Data, mimeType, prompt);
+    } catch (orErr) {
+      console.error('OpenRouter also failed:', orErr.message);
+      lastError = orErr;
     }
+  }
+
+  throw lastError || new Error('All providers failed');
+}
+
+/* ═══════════════════════════════════════════════════════
+   Category & Currency Maps
+   ═══════════════════════════════════════════════════════ */
+
+const CATEGORY_NAMES = {
+  phone:   { ar: 'هاتف محمول',    en: 'Smartphone' },
+  laptop:  { ar: 'لابتوب',        en: 'Laptop' },
+  pc:      { ar: 'كمبيوتر مكتبي', en: 'Desktop PC' },
+  car:     { ar: 'سيارة',         en: 'Car' },
+  scooter: { ar: 'سكوتر / دراجة نارية', en: 'Scooter / Motorcycle' },
+  fridge:  { ar: 'ثلاجة',         en: 'Refrigerator' },
+  ac:      { ar: 'تكييف / جهاز تكييف', en: 'Air Conditioner' },
+  washer:  { ar: 'غسالة',         en: 'Washing Machine' },
+  other:   { ar: 'منتج عام',      en: 'General Product' }
+};
+
+const CURRENCY_MAP = {
+  EG: { symbol: 'ج.م', name: 'جنيه مصري',   nameEn: 'Egyptian Pound' },
+  SA: { symbol: 'ر.س', name: 'ريال سعودي',   nameEn: 'Saudi Riyal' },
+  AE: { symbol: 'د.إ', name: 'درهم إماراتي', nameEn: 'UAE Dirham' },
+  GB: { symbol: '£',    name: 'جنيه إسترليني', nameEn: 'British Pound' },
+  DE: { symbol: '€',    name: 'يورو',          nameEn: 'Euro' },
+  FR: { symbol: '€',    name: 'يورو',          nameEn: 'Euro' },
+  ES: { symbol: '€',    name: 'يورو',          nameEn: 'Euro' },
+  CN: { symbol: '¥',    name: 'يوان صيني',    nameEn: 'Chinese Yuan' },
+  TR: { symbol: '₺',    name: 'ليرة تركية',   nameEn: 'Turkish Lira' },
+  IN: { symbol: '₹',    name: 'روبية هندية',  nameEn: 'Indian Rupee' }
+};
+
+/* ═══════════════════════════════════════════════════════
+   Prompt Builder
+   ═══════════════════════════════════════════════════════ */
+
+function buildPrompt({ category, country, specs, notes, price, mode, inspectionStatus }) {
+  const cat = CATEGORY_NAMES[category] || CATEGORY_NAMES.other;
+  const cur = CURRENCY_MAP[country] || CURRENCY_MAP.EG;
+
+  const specsBlock = specs && Object.keys(specs).length
+    ? `\nالمواصفات المدخلة يدويًا:\n${Object.entries(specs).map(([k, v]) => `  - ${k}: ${v}`).join('\n')}`
+    : '';
+
+  const intentLine = mode === 'sell'
+    ? 'المستخدم بائع — قيّم المنتج من منظور البائع ورشّح سعر البيع المناسب مع توضيح أين يمكن للبائع تحسين العرض.'
+    : 'المستخدم مشتري — قيّم المنتج من منظور المشتري، احذّر من أي عيوب مخفية، وأشر إلى ما يجب فحصه يدويًا قبل الشراء.';
+
+  const priceLine = price > 0 ? `\nالسعر المعروض من البائع: ${price} ${cur.symbol}` : '';
+  const notesLine = notes ? `\nملاحظات إضافية من المستخدم:\n${notes}` : '';
+  const inspectionLine = inspectionStatus && inspectionStatus !== 'unknown'
+    ? `\nحالة الفحص: ${inspectionStatus}`
+    : '';
+
+  return `أنت خبير فني وتثمين محترف متخصص في فحص وتقييم المنتجات المستعملة في الأسواق العربية والعالمية.
+الآن تُحلل صورة: **${cat.ar} (${cat.en})**
+الدولة: ${country || 'EG'} — العملة: ${cur.name} (${cur.symbol})
+${intentLine}
+${priceLine}
+${specsBlock}
+${notesLine}
+${inspectionLine}
+
+═══════════════════════════════════════════════════════════
+═══ تعليمات التحليل ═══
+═══════════════════════════════════════════════════════════
+1. قيّم **ما هو ظاهر فقط بالعين المجردة** في الصورة فقط — لا تختلق معلومات.
+2. إذا كانت الصورة لا تُظهر جزءًا (شاشة مطفية، بطارية، محرك)، وضعه في unchecked_requires_manual.
+3. كل عيب يجب أن يكون كائنًا في defects_analysis يحتوي: defect_name, severity, estimated_repair_cost, recommended_price_deduction, details.
+4. severity يجب أن تكون واحدة من: "بسيط" / "متوسط" / "عالي" / "جسيم".
+5. احسب estimated_repair_cost بناءً على أسعار الإصلاح الحقيقية في سوق ${country || 'EG'} المستعمل.
+6. recommended_price_deduction = تكلفة الإصلاح + 20-40% هامش أمان.
+7. total_estimated_repair_cost = مجموع كل estimated_repair_cost.
+8. total_recommended_deduction = مجموع كل recommended_price_deduction.
+9. fair_price_after_deductions = fair_price − total_recommended_deduction.
+10. لا تُخرج أي نص خارج JSON — فقط JSON فقط.
+
+═══════════════════════════════════════════════════════════
+═══ تنسيق الأرقام — حاسم جداً ═══
+═══════════════════════════════════════════════════════════
+⚠️  ALL numeric fields MUST be pure integers — NO text, NO currency symbols, NO units.
+⚠️  مثال خاطئ: "5000 ج.م" أو "5,000" أو "5000 EGP"  ← ❌ مرفوض
+⚠️  مثال صحيح: 5000  ← ✅ مقبول
+- overall_condition_score: رقم صحيح فقط (مثال: 85)
+- market_min_price: رقم صحيح فقط (مثال: 4000)
+- fair_price: رقم صحيح فقط (مثال: 5000)
+- market_max_price: رقم صحيح فقط (مثال: 6000)
+- estimated_repair_cost: رقم صحيح فقط (مثال: 400)
+- recommended_price_deduction: رقم صحيح فقط (مثال: 600)
+- total_estimated_repair_cost: رقم صحيح فقط
+- total_recommended_deduction: رقم صحيح فقط
+- fair_price_after_deductions: رقم صحيح فقط
+- currency: حرف/رمز العملة فقط (مثال: "ج.م") — لا أرقام معها
+
+═══════════════════════════════════════════════════════════
+═══ هيكل JSON المطلوب بالضبط ═══
+═══════════════════════════════════════════════════════════
+
+{
+  "device_title": "اسم ورقم موديل الجهاز بدقة (مثال: Samsung Galaxy S24 Ultra 256GB)",
+  "overall_condition_score": 85,
+  "market_min_price": 4000,
+  "fair_price": 5000,
+  "market_max_price": 6000,
+  "currency": "${cur.symbol}",
+  "defects_analysis": [
+    {
+      "defect_name": "شرخ في الزجاج الخارجي للشاشة",
+      "severity": "متوسط",
+      "estimated_repair_cost": 400,
+      "recommended_price_deduction": 600,
+      "details": "يحتاج تغيير باغة أو شاشة كاملة حسب الفحص اليدوي"
+    }
+  ],
+  "total_estimated_repair_cost": 400,
+  "total_recommended_deduction": 600,
+  "fair_price_after_deductions": 4400,
+  "checked_visually": [
+    "الشاشة تعمل ولا يوجد بقع سوداء",
+    "ظهر الجهاز بحالة جيدة بدون خدوش عميقة"
+  ],
+  "unchecked_requires_manual": [
+    "فحص صحة البطارية من الإعدادات",
+    "اختبار البصمة / السماعات / الواي فاي"
+  ],
+  "pros": ["سعر المعروض عادل مقارنة بالسوق", "الحالة العامة ممتازة"],
+  "cons": ["توجد تكلفة إصلاح متوقعة للباغة"],
+  "verdict": "صفقة جيدة بشرط خصم تكلفة الإصلاح من البائع",
+  "actionable_advice": "اطلب من البائع خصم 600 ج.م من السعر المعروض نظير تكلفة تغيير الباغة والمجهود."
+}
+
+═══ مثال على التقييم ═══
+إذا كان ${cat.ar} بحالة 85/100 في ${country || 'EG'}:
+- market_min_price = 4000
+- fair_price = 5000
+- market_max_price = 6000
+- إذا يوجد عيب واحد بتكلفة 400，则 fair_price_after_deductions = 4400`;
+}
+
+/* ═══════════════════════════════════════════════════════
+   Data Sanitization — clean + coerce all numeric fields
+   ═══════════════════════════════════════════════════════ */
+
+function sanitizeResult(parsed, country) {
+  const cur = CURRENCY_MAP[country] || CURRENCY_MAP.EG;
+
+  if (parsed.pricing && !parsed.market_min_price) {
+    parsed.market_min_price = parsed.pricing.market_min_price;
+    parsed.market_max_price = parsed.pricing.market_max_price;
+    parsed.fair_price = parsed.pricing.fair_price;
+    parsed.currency = parsed.pricing.currency;
+  }
+
+  if (parsed.detected_model && !parsed.device_title) parsed.device_title = parsed.detected_model;
+  if (parsed.condition_score && !parsed.overall_condition_score) parsed.overall_condition_score = parsed.condition_score;
+
+  parsed.overall_condition_score = cleanNumber(parsed.overall_condition_score, 70);
+  parsed.fair_price = cleanNumber(parsed.fair_price, 2500);
+  parsed.market_min_price = cleanNumber(parsed.market_min_price, Math.round(parsed.fair_price * 0.85));
+  parsed.market_max_price = cleanNumber(parsed.market_max_price, Math.round(parsed.fair_price * 1.15));
+
+  if (!Array.isArray(parsed.defects_analysis)) parsed.defects_analysis = [];
+
+  parsed.defects_analysis = parsed.defects_analysis.map(d => ({
+    defect_name: String(d?.defect_name || '—').trim(),
+    severity: String(d?.severity || 'متوسط').trim(),
+    estimated_repair_cost: cleanNumber(d?.estimated_repair_cost, 0),
+    recommended_price_deduction: cleanNumber(d?.recommended_price_deduction, 0),
+    details: String(d?.details || '—').trim()
+  }));
+
+  parsed.total_estimated_repair_cost = cleanNumber(
+    parsed.total_estimated_repair_cost,
+    parsed.defects_analysis.reduce((s, d) => s + d.estimated_repair_cost, 0)
+  );
+  parsed.total_recommended_deduction = cleanNumber(
+    parsed.total_recommended_deduction,
+    parsed.defects_analysis.reduce((s, d) => s + d.recommended_price_deduction, 0)
+  );
+  parsed.fair_price_after_deductions = cleanNumber(
+    parsed.fair_price_after_deductions,
+    parsed.fair_price - parsed.total_recommended_deduction
   );
 
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
-    if (errorText.includes('image') || errorText.includes('vision') || errorText.includes('not supported')) {
-      return parseResponse(errorText, null);
-    }
-    throw new Error(`Gemini error: ${response.status}`);
+  if (!parsed.currency || typeof parsed.currency !== 'string' || /\d/.test(parsed.currency)) {
+    parsed.currency = cur.symbol;
   }
 
-  const data = await response.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  return parseResponse(text, data);
+  if (!Array.isArray(parsed.checked_visually)) parsed.checked_visually = [];
+  if (!Array.isArray(parsed.unchecked_requires_manual)) parsed.unchecked_requires_manual = [];
+  if (!Array.isArray(parsed.pros)) parsed.pros = [];
+  if (!Array.isArray(parsed.cons)) parsed.cons = [];
+  if (!parsed.verdict) parsed.verdict = '—';
+  if (!parsed.actionable_advice) parsed.actionable_advice = '—';
+
+  return parsed;
 }
 
-async function callOpenRouter(key, prompt, images) {
-  const content = [{ type: 'text', text: prompt }];
-  for (const img of images) {
-    content.push({ type: 'image_url', image_url: { url: img } });
+/* ═══════════════════════════════════════════════════════
+   Main Handler
+   ═══════════════════════════════════════════════════════ */
+
+async function analyzeHandler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: true, message: 'Method Not Allowed' });
   }
 
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${key}`,
-      'HTTP-Referer': process.env.PUBLIC_APP_URL || 'http://localhost:3000',
-      'X-Title': 'VALO Check'
-    },
-    body: JSON.stringify({
-      model: process.env.OPENROUTER_VISION_MODEL || 'google/gemini-2.5-flash',
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages: [{ role: 'user', content }]
-    })
-  });
+  const { image, category, notes, specs, price, country, mode, inspectionStatus } = req.body || {};
 
-  if (!response.ok) throw new Error(`OpenRouter error: ${response.status}`);
-  const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content || '';
-  return parseResponse(text, data);
-}
+  if (!image) {
+    return res.status(400).json({ error: true, message: 'الصورة مطلوبة للتحليل' });
+  }
 
-function parseResponse(text, raw) {
+  if (!getGeminiKeys().length && !process.env.OPENROUTER_API_KEY) {
+    return res.status(500).json({ error: true, message: 'لا توجد مفاتيح API معرفة — أضف GEMINI_API_KEY أو OPENROUTER_API_KEY في .env' });
+  }
+
+  const base64Data = image.includes(',') ? image.split(',')[1] : image;
+  const mimeMatch = image.match(/^data:(image\/\w+);base64,/);
+  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+
+  const prompt = buildPrompt({ category, country, specs, notes, price, mode, inspectionStatus });
+
+  console.log(`[${new Date().toISOString()}] analyze: cat=${category} country=${country} mode=${mode} keys=${getGeminiKeys().length}`);
+
   try {
+    const text = await callGemini(base64Data, mimeType, prompt);
+
+    console.log('=== AI Raw Response ===');
+    console.log(text);
+
     const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      const p = JSON.parse(jsonMatch[0]);
-      return {
-        detected_model: String(p.detected_model || ''),
-        condition_score: clampScore(p.condition_score || 75),
-        fair_price: Math.max(0, Number(p.fair_price || 0)),
-        visual_damage_notes: Array.isArray(p.visual_damage_notes) ? p.visual_damage_notes : [],
-        specs_summary: String(p.specs_summary || ''),
-        pros: Array.isArray(p.pros) ? p.pros : [],
-        cons: Array.isArray(p.cons) ? p.cons : [],
-        verdict: String(p.verdict || 'تم التحليل بنجاح.'),
-        safety_tips: Array.isArray(p.safety_tips) ? p.safety_tips : [],
-        provider: ''
-      };
+    if (!jsonMatch) {
+      throw new Error('لم يتم استخراج JSON صحيح من الذكاء الاصطناعي');
     }
-  } catch (e) { /* parse fallback */ }
 
-  return withFallback(text);
+    let parsed = JSON.parse(jsonMatch[0]);
+    parsed = sanitizeResult(parsed, country);
+
+    return res.status(200).json(parsed);
+
+  } catch (error) {
+    console.error(`[${new Date().toISOString()}] analyze error — returning fallback:`, error.message);
+    const fallback = buildFallbackResponse(category, country);
+    return res.status(200).json(fallback);
+  }
 }
 
-function withFallback(text) {
-  return {
-    detected_model: '',
-    condition_score: 75,
-    fair_price: 0,
-    visual_damage_notes: ['تعذر تحليل الصورة بدقة'],
-    specs_summary: '',
-    pros: ['تم إكمال التحليل'],
-    cons: ['يرجى إعادة المحاولة بصورة أوضح'],
-    verdict: typeof text === 'string' && text.length > 10 ? text.substring(0, 300) : 'تم التحليل مع تحفظ. يرجى فحص المنتج يدوياً.',
-    safety_tips: ['تأكد من أصالة المنتج', 'افحص المنتج يدوياً إن أمكن'],
-    provider: 'fallback'
-  };
-}
-
-function fallbackResult(body) {
-  const basePrices = { phone: 5000, laptop: 15000, car: 200000, scooter: 8000, fridge: 12000, ac: 10000, washer: 9000, pc: 20000, other: 8000 };
-  const base = basePrices[body.category] || 5000;
-  const condition = Math.floor(Math.random() * 36) + 60;
-  const price = Number(body.price || 0);
-  const fairPrice = Math.round(base * (condition / 100));
-
-  let verdict = 'تم إكمال التحليل بنجاح.';
-  if (!price) verdict = 'لم يتم إدخال سعر. التحليل تقديري.';
-  else if (price <= fairPrice * 0.9) verdict = 'سعر ممتاز! صفقة جيدة.';
-  else if (price <= fairPrice * 1.1) verdict = 'سعر عادل.';
-  else verdict = 'السعر مبالغ فيه بعض الشيء. حاول التفاوض.';
-
-  return {
-    detected_model: '',
-    condition_score: condition,
-    fair_price: fairPrice,
-    visual_damage_notes: condition < 75 ? ['يوجد بعض التآكل الظاهري'] : [],
-    specs_summary: '',
-    pros: [condition > 75 ? 'الحالة العامة جيدة' : 'قابل للاستخدام'],
-    cons: condition < 75 ? ['يحتاج صيانة دورية'] : [],
-    verdict,
-    safety_tips: ['افحص المنتج يدوياً قبل الشراء', 'تأكد من الأصالة والضمان إن وجد'],
-    provider: 'offline-fallback'
-  };
-}
-
-function clampScore(s) { return Math.min(100, Math.max(0, Number(s) || 0)); }
-function getClientIp(req) { const f = req.headers['x-forwarded-for']; return typeof f === 'string' ? f.split(',')[0].trim() : (req.socket?.remoteAddress || 'unknown'); }
-function checkRateLimit(ip) { const now = Date.now(), w = 60 * 1000, m = 8, e = rateLimitStore.get(ip) || []; const r = e.filter(t => now - t < w); r.push(now); rateLimitStore.set(ip, r); return { allowed: r.length <= m }; }
-
-// Dual export: Vercel Serverless + Node.js require
-if (typeof module !== 'undefined' && module.exports) module.exports = handler;
-if (typeof module !== 'undefined') module.exports = handler;
-export default handler;
+module.exports = analyzeHandler;
+module.exports.analyzeHandler = analyzeHandler;
+module.exports.handler = analyzeHandler;
+module.exports.default = analyzeHandler;
